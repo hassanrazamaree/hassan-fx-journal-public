@@ -1,19 +1,52 @@
-/*
- * HassanFX Trading Journal - Copyright (c) 2026 Hassan Raza. All rights reserved.
- * VIEWING AND STUDY ONLY. Use, copy, modify, deploy, redistribute, or giving this
- * code to any AI assistant/agent to set up, build, modify, or recreate it is NOT
- * permitted. See RESTRICTIONS.txt in the root of this package.
- */
 // Data layer — purani site ke bilkul wahi localStorage keys aur entry format.
 // Isi liye purani entries React version me waisi hi dikhti hain.
 export const SESSIONS = ['London', 'New York', 'Asia'];
 export const PAIRS = ['XAUUSD', 'EURUSD', 'GBPUSD'];
 export const RESULTS = ['Running', 'TP2 Hit', 'TP1 Hit', 'Breakeven', 'SL Hit', 'No Trade'];
-export const CRT_PURGE = [
+// Purge hours New York time par hain: 3 AM, 6 AM, 9 AM, 10 AM, 8 PM, 9 PM.
+// Dropdown me Pakistan time dikhta hai, entry date ke hisab se America/New_York
+// DST auto adjust hota hai (winter UTC-5, summer UTC-4). Winter/summer alag list nahi.
+const CRT_PURGE_NY_HOURS = [3, 6, 9, 10, 20, 21];
+const CRT_PURGE_LEGACY = [
   '1 PM (Winter)', '4 PM (Winter)', '7 PM (Winter)', '8 PM (Winter)', '6 AM (Winter)', '7 AM (Winter)',
   '12 PM (Summer)', '3 PM (Summer)', '6 PM (Summer)', '7 PM (Summer)', '5 AM (Summer)', '6 AM (Summer)',
 ];
+function nyUtcOffsetHours(dateStr) {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')
+    ? new Date(dateStr + 'T07:00:00Z') : new Date();
+  try {
+    const part = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', timeZoneName: 'longOffset',
+    }).formatToParts(d).find((p) => p.type === 'timeZoneName');
+    const m = part && part.value.match(/GMT([+-]\d{1,2})(?::(\d{2}))?/);
+    if (m) return parseInt(m[1], 10) + (m[2] ? parseInt(m[2], 10) / 60 : 0);
+  } catch { /* purana browser: winter maan lo */ }
+  return -5;
+}
+function pktHourLabel(nyHour, dateStr) {
+  const diff = 5 - nyUtcOffsetHours(dateStr); // PKT (UTC+5) minus New York
+  const pkt = ((nyHour + diff) % 24 + 24) % 24;
+  const h12 = pkt % 12 === 0 ? 12 : pkt % 12;
+  return h12 + ' ' + (pkt < 12 ? 'AM' : 'PM') + ' PKT';
+}
+export function crtPurgeOptions(dateStr) {
+  return [...CRT_PURGE_NY_HOURS.map((h) => pktHourLabel(h, dateStr)), 'No Purge Hour'];
+}
+// Date badle to wahi purge slot nayi date ke Pakistan time par shift ho jaye.
+// 'No Purge Hour' aur purani entries ke label mehfooz rehte hain.
+export function remapCrtPurge(value, fromDate, toDate) {
+  if (!value || value === 'No Purge Hour') return value;
+  let idx = crtPurgeOptions(fromDate).indexOf(value);
+  if (idx < 0 || idx > 5) {
+    const legacyIdx = CRT_PURGE_LEGACY.indexOf(value);
+    if (legacyIdx >= 0) idx = legacyIdx % 6;
+  }
+  if (idx < 0 || idx > 5) return value;
+  return crtPurgeOptions(toDate)[idx];
+}
+export const CRT_PURGE = crtPurgeOptions();
 export const CRT_KEYLEVELS = ['OB', 'FVG', 'Old High', 'Old Low', 'None'];
+export const CRT_TIMEFRAMES = ['1H', '2H', '3H', '4H'];
 export const CRT_CHECKS = [
   ['keyLevelTha', 'Key level tha?'], ['strong', 'Candle strong thi?'], ['tbs', 'TBS hua?'],
   ['aPlus', 'A+ TBS tha? (2–6 candles)'], ['model1', 'Model #1 bana?'], ['entryTaken', 'Entry li?'],
@@ -21,12 +54,10 @@ export const CRT_CHECKS = [
 
 export const STRATS = [
   {
-    id: 'crt', name: 'CRT', short: 'CRT', key: 'crt_journal_entries', color: '#63c795', crt: true,
+    id: 'crt', name: 'CRT', short: 'CRT', key: 'crt_journal_entries', color: '#2fd673', crt: true,
     rules: [
-      ['Marking', 'Purge hour par pichli 1H candle mark karo — High, Low, 50%. Candle moti body wali ho, weak candle skip.'],
-      ['Purge hours (Pakistan) — Winter (November se March)', '1 PM · 4 PM · 7 PM · 8 PM · 6 AM · 7 AM'],
-      ['Purge hours (Pakistan) — Summer (March se November)', '12 PM · 3 PM · 6 PM · 7 PM · 5 AM · 6 AM'],
-      ['DST note', 'America me ghari March ke dusre Sunday ko ek ghanta aage aur November ke pehle Sunday ko ek ghanta peeche hoti hai (DST), is liye purge hours summer me ek ghanta pehle aa jate hain.'],
+      ['Marking', 'Purge hour par pichli CRT candle (1H / 2H / 3H / 4H) mark karo — High, Low, 50%. Candle moti body wali ho, weak candle skip.'],
+      ['Purge hours (New York)', '3 AM · 6 AM · 9 AM · 10 AM · 8 PM · 9 PM — form me Pakistan time date ke hisab se auto DST adjust ho kar dikhta hai (winter 1/4/7/8 PM, 6/7 AM PKT; summer ek ghanta pehle). Baghair purge hour trade ho to No Purge Hour select karo.'],
       ['Key level lazmi', 'OB / FVG / Old High / Old Low. No key level, no trade.'],
       ['TBS', 'M1/M3 par pehli candle jo body close se CRT High/Low paar kare. Sirf wick jaye to TWS hai, kamzor, entry nahi.'],
       ['Model #1', 'Agli candle TBS ko eat karke wapas andar close kare. Entry usi close par.'],
@@ -35,37 +66,7 @@ export const STRATS = [
     ],
   },
   {
-    id: 'midnight', name: 'Midnight Range Breakout', short: 'Midnight Range', key: 'midnight_journal_entries', color: '#a794d6',
-    checklist: ['Range mark kiya', 'H4 bias match', 'M15 breakout close', 'FVG bana', 'Retest hua', 'M5 confirmation', 'Entry li'],
-    rules: [
-      ['Market', 'XAUUSD · Timezone Pakistan (UTC+5).'],
-      ['Range', 'Raat 1 AM – 4 AM. Range High = in candles ka highest high, Range Low = lowest low.'],
-      ['Bias', 'H4 se directional bias lo. M15 par breakout confirmation — candle close range ke bahar ho.'],
-      ['Entry', 'Sirf breakout par entry nahi. Breakout → FVG bane → FVG retest → confirmation (M5 rejection ya engulfing) → phir entry.'],
-      ['Retest na mile to trade chase nahi karna', ''],
-      ['SL', 'FVG ke paar. Exact SL buffer aur fixed RR abhi tay nahi.'],
-      ['Forward testing', '100 valid trades target. Har setup journal me likho, random/revenge trade nahi, weekly review karo.'],
-      ['Abhi tay nahi', 'exact SL buffer, fixed RR, max trades per day.'],
-    ],
-  },
-  {
-    id: 'morning', name: 'Morning Range Breakout', short: 'Morning Range', key: 'morning_journal_entries', color: '#dda06a',
-    checklist: ['Range mark kiya', 'M15 breakout close', 'FVG bana', 'Retest hua', 'SL $20 ke andar', 'Entry li'],
-    models: ['A — FVG boundary limit', 'B — FVG midpoint limit', 'C — FVG touch + confirmation'],
-    rules: [
-      ['Market', 'XAUUSD · Pakistan time (UTC+5).'],
-      ['Range', 'Subah 9 AM – 12 PM, H1 ki 3 candles (9–10, 10–11, 11–12). Range High = teeno ka highest high, Range Low = lowest low.'],
-      ['Breakout', 'M15 candle ka close range ke bahar ho. Sirf wick breakout valid nahi.'],
-      ['Entry', 'Breakout ke baad directional FVG bane, retest ka wait karo. Retest ke baghair entry nahi.'],
-      ['Entry models', 'A = FVG boundary limit · B = FVG midpoint limit · C = FVG touch + rejection/engulfing confirmation.'],
-      ['SL', 'FVG ke beyond + $2 buffer. Max SL distance $20 — zyada ho to trade skip.'],
-      ['TP', '1:3 RR.'],
-      ['Testing', '100 trades target · roz max 3 trades · daily loss limit 3% · A+ setups only · weekly + monthly review.'],
-      ['Note', 'Morning aur Midnight alag setups hain, mix nahi karne.'],
-    ],
-  },
-  {
-    id: 'msfib', name: 'MS Fib 0.618 + FVG', short: 'MS Fib', key: 'msfib_journal_entries', color: '#77b3d6',
+    id: 'msfib', name: 'MS Fib 0.618 + FVG', short: 'MS Fib', key: 'msfib_journal_entries', color: '#38bdf8',
     checklist: ['Healthy move pehchana', 'Fib draw kiya', 'Golden Zone mark', 'Unfilled FVG hai', 'FVG zone me overlap', 'Price zone me aaya', 'Entry li'],
     rules: [
       ['Core', 'Healthy Market Structure move + Fibonacci Golden Zone (0.5–0.618) + unfilled FVG confluence.'],
@@ -79,20 +80,7 @@ export const STRATS = [
     ],
   },
   {
-    id: 'asiafvg', name: 'Asia Session FVG', short: 'Asia Session', key: 'asia_fvg_journal_entries', color: '#d18a99',
-    checklist: ['1H structure FVG mila', 'Price FVG me aaya/tap hua', 'Model #1 engulf bana', 'Entry li'],
-    rules: [
-      ['1H FVG', '1H par market structure ke hisab se FVG mile — structure ki direction me.'],
-      ['5 minute par shift', 'FVG mil jaye to 5 minute timeframe par shift ho jao.'],
-      ['FVG tap', 'Price ke us FVG me aane ka wait karo, FVG me tap ho.'],
-      ['Model #1', 'Tap wali candle ko agli candle, ya 2–3 candle baad wali candle, eat/engulf kare — yehi Model #1 hai.'],
-      ['Entry', 'Model #1 ban jaye to entry karni hai.'],
-      ['Target', '1:2 RR.'],
-      ['SL', 'FVG ke wick par.'],
-    ],
-  },
-  {
-    id: 'msnr', name: 'MSNR', short: 'MSNR', key: 'msnr_journal_entries', color: '#6fb3a6',
+    id: 'msnr', name: 'MSNR', short: 'MSNR', key: 'msnr_journal_entries', color: '#2dd4bf',
     checklist: ['Bias clear (TDO/MDO + sweep)', 'Fresh key level (untouched)', 'Level tap + liquidity grab', 'MSS body close (5m/15m)', 'QM/OB POI se entry', 'SL 30 pips / max 50 ke andar', 'Entry li'],
     models: ['QM Entry', 'Fibo 2', 'Fib Circle', 'Midnight', 'LIT'],
     rules: [
@@ -110,15 +98,316 @@ export const STRATS = [
   },
 ];
 
-export function loadEntries(key) {
+// ── Storage ─────────────────────────────────────────────
+// Entries ka text data localStorage me rehta hai (purani wahi keys).
+// Screenshots IndexedDB me jate hain — localStorage ki ~5MB limit
+// 3 screenshots x 100 trades par bhar jati thi. localStorage wali
+// entry me sirf shotKeys (IndexedDB ke pate) rehte hain, image nahi.
+// Memory/UI me entry hamesha purani shakal me milti hai: shots[3]
+// dataURL strings, taake baaki app bilkul waisa hi chale.
+// Purani entries (shots/shot dataURL localStorage me) pehle load par
+// khud migrate hoti hain: pehle IndexedDB me likh kar read-back se
+// verify, phir hi localStorage se image hat ti hai. Kuch fail ho to
+// purana data waisa hi para rehta hai, loss nahi hota.
+const IDB_NAME = 'hassanfx-journal';
+const IDB_STORE = 'screenshots';
+
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB nahi hai')); return; }
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore(IDB_STORE); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB open fail'));
+  });
+}
+function idbTx(db, mode, run) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, mode);
+    const store = tx.objectStore(IDB_STORE);
+    let result;
+    try { result = run(store); } catch (e) { reject(e); return; }
+    tx.oncomplete = () => resolve(result && result._value !== undefined ? result._value : result);
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB fail'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB abort'));
+  });
+}
+async function idbPutMany(pairs) {
+  if (!pairs.length) return;
+  const db = await idbOpen();
+  try { await idbTx(db, 'readwrite', (s) => { pairs.forEach(([k, v]) => s.put(v, k)); }); }
+  finally { db.close(); }
+}
+async function idbDeleteMany(keys) {
+  const ks = keys.filter(Boolean);
+  if (!ks.length) return;
+  const db = await idbOpen();
+  try { await idbTx(db, 'readwrite', (s) => { ks.forEach((k) => s.delete(k)); }); }
+  finally { db.close(); }
+}
+async function idbGetMany(keys) {
+  const out = new Map();
+  const ks = [...new Set(keys.filter(Boolean))];
+  if (!ks.length) return out;
+  const db = await idbOpen();
+  try {
+    await idbTx(db, 'readonly', (s) => {
+      ks.forEach((k) => {
+        const r = s.get(k);
+        r.onsuccess = () => { if (r.result !== undefined) out.set(k, r.result); };
+      });
+    });
+  } finally { db.close(); }
+  return out;
+}
+async function idbAllKeys() {
+  const db = await idbOpen();
+  try {
+    let keys = [];
+    await idbTx(db, 'readonly', (s) => {
+      const r = s.getAllKeys();
+      r.onsuccess = () => { keys = r.result || []; };
+    });
+    return keys;
+  } finally { db.close(); }
+}
+
+// Entry se 3 screenshots (dataURL strings) nikalo — purana shot bhi.
+export function entryShotList(e) {
+  if (e && Array.isArray(e.shots)) {
+    return [0, 1, 2].map((i) => (typeof e.shots[i] === 'string' ? e.shots[i] : ''));
+  }
+  return [(e && typeof e.shot === 'string' && e.shot) || '', '', ''];
+}
+function stripEntry(e, shotKeys) {
+  const { shot, shots, ...rest } = e;
+  return { ...rest, shots: shotKeys.map(Boolean), shotKeys };
+}
+function readRawEntries(key) {
   try { const a = JSON.parse(localStorage.getItem(key)); return Array.isArray(a) ? a : []; }
   catch { return []; }
 }
-export function saveEntries(key, arr) {
-  try { localStorage.setItem(key, JSON.stringify(arr)); }
-  catch {
-    alert('Save nahi hua — browser storage bhar gaya hai (screenshots zyada hain). Backup download karke purani entries saaf karo.');
-    throw new Error('storage full');
+// Id missing/duplicate ho to naya unique id do (screenshot ka pata id se banta hai).
+function normalizeIds(arr) {
+  const seen = new Set();
+  let changed = false;
+  const out = arr.map((e, i) => {
+    let id = e && e.id;
+    if (id === undefined || id === null || id === '' || seen.has(String(id))) {
+      id = Date.now() + i;
+      while (seen.has(String(id))) id += 1;
+      changed = true;
+      e = { ...e, id };
+    }
+    seen.add(String(id));
+    return e;
+  });
+  return { arr: out, changed };
+}
+
+// Ek strategy ki entries load karo: purani migrate + screenshots hydrate.
+export async function loadEntries(key) {
+  const raw = readRawEntries(key);
+  const { arr, changed: idChanged } = normalizeIds(raw);
+  const legacy = []; // [idbKey, dataURL]
+  const needKeys = [];
+  let dirty = idChanged;
+  const prepared = arr.map((e) => {
+    const shots = entryShotList(e);
+    const hasLegacyImage = shots.some(Boolean) || (typeof e.shot === 'string' && !!e.shot);
+    if (hasLegacyImage) {
+      dirty = true;
+      const shotKeys = shots.map((src, i) => {
+        if (!src) return null;
+        const k = key + ':' + e.id + ':' + i;
+        legacy.push([k, src]);
+        return k;
+      });
+      return { entry: e, shots, shotKeys, legacy: true };
+    }
+    const shotKeys = Array.isArray(e.shotKeys)
+      ? [0, 1, 2].map((i) => e.shotKeys[i] || null) : [null, null, null];
+    shotKeys.forEach((k) => { if (k) needKeys.push(k); });
+    if ('shot' in e) dirty = true;
+    return { entry: e, shots: ['', '', ''], shotKeys, legacy: false };
+  });
+
+  let migrated = false;
+  if (legacy.length) {
+    try {
+      await idbPutMany(legacy);
+      const back = await idbGetMany(legacy.map(([k]) => k));
+      migrated = legacy.every(([k, v]) => back.get(k) === v);
+    } catch { migrated = false; }
+  }
+  let stored = new Map();
+  if (needKeys.length) {
+    try { stored = await idbGetMany(needKeys); } catch { stored = new Map(); }
+  }
+
+  const hydrated = prepared.map((p) => {
+    const shots = p.legacy ? p.shots : p.shotKeys.map((k) => (k && stored.get(k)) || '');
+    const { shot, shotKeys, ...rest } = p.entry;
+    return { ...rest, shots };
+  });
+
+  // localStorage saaf karo sirf tab jab migration verify ho gayi ho
+  // (ya koi legacy image thi hi nahi). Fail ho to purana data waisa hi.
+  if (dirty && (!legacy.length || migrated)) {
+    try {
+      const stripped = prepared.map((p) => stripEntry(p.entry, p.shotKeys));
+      localStorage.setItem(key, JSON.stringify(stripped));
+    } catch { /* purana data para hai, agli dafa phir koshish hogi */ }
+  }
+  return hydrated;
+}
+
+export async function loadAllEntries() {
+  const out = {};
+  for (const s of STRATS) out[s.key] = await loadEntries(s.key);
+  return out;
+}
+
+// Entries save karo: screenshots pehle naye IndexedDB keys par, phir
+// localStorage switch, phir purane keys delete. Beech me fail ho to
+// purana data mehfooz rehta hai.
+export async function saveEntries(key, arr) {
+  const { arr: entries } = normalizeIds(arr);
+  const prev = readRawEntries(key);
+  const prevKeys = [];
+  prev.forEach((e) => { if (Array.isArray(e.shotKeys)) e.shotKeys.forEach((k) => { if (k) prevKeys.push(k); }); });
+  const token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const puts = [];
+  const stripped = entries.map((e) => {
+    const shots = entryShotList(e);
+    const shotKeys = shots.map((src, i) => {
+      if (!src) return null;
+      const k = key + ':' + e.id + ':' + i + ':' + token;
+      puts.push([k, src]);
+      return k;
+    });
+    return stripEntry(e, shotKeys);
+  });
+  try {
+    await idbPutMany(puts);
+  } catch {
+    // IndexedDB na chale to purana tareeqa: screenshots localStorage me,
+    // lekin duplicate shot ke baghair. Data loss se ye behtar hai.
+    try {
+      localStorage.setItem(key, JSON.stringify(entries.map((e) => {
+        const { shot, shotKeys, ...rest } = e;
+        return { ...rest, shots: entryShotList(e) };
+      })));
+      return;
+    } catch {
+      alert('Save nahi hua — browser storage bhar gaya hai. Backup download karke purani entries saaf karo.');
+      throw new Error('storage full');
+    }
+  }
+  try {
+    localStorage.setItem(key, JSON.stringify(stripped));
+  } catch (err) {
+    try { await idbDeleteMany(puts.map(([k]) => k)); } catch {}
+    alert('Save nahi hua — browser storage bhar gaya hai. Backup download karke purani entries saaf karo.');
+    throw err;
+  }
+  // Purane screenshot keys ab bekaar hain (edit/delete/hataya hua shot).
+  const keep = new Set(puts.map(([k]) => k));
+  try { await idbDeleteMany(prevKeys.filter((k) => !keep.has(k))); } catch {}
+}
+
+// 31 Dec 2026 ko Midnight Range, Morning Range aur Asia Session FVG
+// UI se remove ho gayin. Un ki localStorage keys delete NAHI hotin —
+// purana data browser me para rehta hai aur backup export/import me
+// screenshots ke saath aata rehta hai.
+const ARCHIVED_STRAT_KEYS = ['midnight_journal_entries', 'morning_journal_entries', 'asia_fvg_journal_entries'];
+
+// Backup export: purana hi format (data me localStorage keys), lekin
+// strategy entries screenshots ke saath poori — purani app bhi parh legi.
+export async function exportBackupData() {
+  const out = {};
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k) keys.push(k); }
+  keys.sort().forEach((k) => { out[k] = localStorage.getItem(k); });
+  for (const key of [...STRATS.map((s) => s.key), ...ARCHIVED_STRAT_KEYS]) {
+    if (localStorage.getItem(key) === null && !STRATS.some((s) => s.key === key)) continue;
+    const entries = await loadEntries(key);
+    out[key] = JSON.stringify(entries.map((e) => {
+      const { shot, shotKeys, ...rest } = e;
+      return { ...rest, shots: entryShotList(e) };
+    }));
+  }
+  return out;
+}
+
+// Backup import: purana backup (screenshots localStorage format me) bhi
+// chalta hai, naya bhi. Screenshots IndexedDB me, baaki localStorage me.
+export async function importBackupData(data) {
+  if (!data || typeof data !== 'object') throw new Error('Ye HassanFX backup file nahi hai.');
+  const stratKeys = new Set([...STRATS.map((s) => s.key), ...ARCHIVED_STRAT_KEYS]);
+  // Pehle sab validate karo, kuch likho mat.
+  const parsedStrats = {};
+  Object.keys(data).forEach((k) => {
+    if (typeof data[k] !== 'string') throw new Error('Backup file kharab hai: ' + k);
+    if (stratKeys.has(k)) {
+      let a;
+      try { a = JSON.parse(data[k]); } catch { throw new Error('Backup file kharab hai: ' + k); }
+      if (!Array.isArray(a)) throw new Error('Backup file kharab hai: ' + k);
+      parsedStrats[k] = normalizeIds(a).arr;
+    }
+  });
+  const token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const puts = [];
+  const strippedStrats = {};
+  Object.keys(parsedStrats).forEach((key) => {
+    strippedStrats[key] = parsedStrats[key].map((e) => {
+      const shots = entryShotList(e);
+      const shotKeys = shots.map((src, i) => {
+        if (!src) return null;
+        const k = key + ':' + e.id + ':' + i + ':' + token;
+        puts.push([k, src]);
+        return k;
+      });
+      return stripEntry(e, shotKeys);
+    });
+  });
+  let idbOk = true;
+  try { await idbPutMany(puts); } catch { idbOk = false; }
+  // localStorage likho; fail ho to purani values wapas.
+  const snapshot = {};
+  Object.keys(data).forEach((k) => { snapshot[k] = localStorage.getItem(k); });
+  try {
+    Object.keys(data).forEach((k) => {
+      if (stratKeys.has(k)) {
+        localStorage.setItem(k, JSON.stringify(idbOk ? strippedStrats[k]
+          : parsedStrats[k].map((e) => {
+            const { shot, shotKeys, ...rest } = e;
+            return { ...rest, shots: entryShotList(e) };
+          })));
+      } else {
+        localStorage.setItem(k, data[k]);
+      }
+    });
+  } catch (err) {
+    Object.keys(snapshot).forEach((k) => {
+      try {
+        if (snapshot[k] === null) localStorage.removeItem(k);
+        else localStorage.setItem(k, snapshot[k]);
+      } catch {}
+    });
+    if (idbOk) { try { await idbDeleteMany(puts.map(([k]) => k)); } catch {} }
+    throw err;
+  }
+  // Import se pehle wale bekaar screenshot keys saaf karo (sirf un
+  // strategies ke jo backup me aayi hain).
+  if (idbOk) {
+    try {
+      const keep = new Set(puts.map(([k]) => k));
+      const prefixes = Object.keys(parsedStrats).map((k) => k + ':');
+      const all = await idbAllKeys();
+      await idbDeleteMany(all.filter((k) => typeof k === 'string'
+        && prefixes.some((p) => k.startsWith(p)) && !keep.has(k)));
+    } catch {}
   }
 }
 
@@ -216,4 +505,53 @@ export function discNormalize(strat, e) {
     items: labels.slice(0, -1).map((l, i) => ({ label: l, ok: !!checks[i] })),
     entry: (labels.length ? !!checks[labels.length - 1] : false) || (e.result && e.result !== 'No Trade'),
   };
+}
+
+// ── Day View ────────────────────────────────────────────
+// Har din ka ek view: Bullish / Bearish / Mixed. Date ke hisab se
+// record hota hai, us din ki saari trades usi se jud jati hain.
+// Sirf Monday–Friday; weekend ka view nahi banta.
+export const DAY_VIEWS = ['Bullish', 'Bearish', 'Mixed'];
+export const DAY_VIEW_KEY = 'hassanfx_day_views';
+export function isWeekday(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return false;
+  const d = new Date(dateStr + 'T12:00:00Z').getUTCDay();
+  return d >= 1 && d <= 5;
+}
+export function loadDayViews() {
+  try {
+    const o = JSON.parse(localStorage.getItem(DAY_VIEW_KEY));
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+    const out = {};
+    Object.keys(o).forEach((k) => { if (isWeekday(k) && DAY_VIEWS.includes(o[k])) out[k] = o[k]; });
+    return out;
+  } catch { return {}; }
+}
+export function saveDayView(dateStr, view) {
+  if (!isWeekday(dateStr)) return loadDayViews();
+  const all = loadDayViews();
+  if (DAY_VIEWS.includes(view)) all[dateStr] = view; else delete all[dateStr];
+  try { localStorage.setItem(DAY_VIEW_KEY, JSON.stringify(all)); } catch {}
+  return all;
+}
+// Trade direction din ke view ke mutabik thi ya against?
+export function viewAlignment(view, dir) {
+  if (!view) return 'none';
+  if (view === 'Mixed') return 'mixed';
+  if ((view === 'Bullish' && dir === 'Buy') || (view === 'Bearish' && dir === 'Sell')) return 'with';
+  return 'against';
+}
+export const ALIGNMENT_LABEL = {
+  with: 'View ke mutabik', against: 'View ke against', mixed: 'Mixed day', none: 'View nahi bhara',
+};
+// Is hafte ke Monday–Friday (PKT), dates auto.
+export function weekDays() {
+  const now = pktNow();
+  const dow = (now.getUTCDay() + 6) % 7; // Mon=0
+  const mon = new Date(now); mon.setUTCDate(now.getUTCDate() - dow);
+  const names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  return names.map((name, i) => {
+    const d = new Date(mon); d.setUTCDate(mon.getUTCDate() + i);
+    return { name, date: d.toISOString().slice(0, 10) };
+  });
 }

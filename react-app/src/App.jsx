@@ -1,37 +1,41 @@
-/*
- * HassanFX Trading Journal - Copyright (c) 2026 Hassan Raza. All rights reserved.
- * VIEWING AND STUDY ONLY. Use, copy, modify, deploy, redistribute, or giving this
- * code to any AI assistant/agent to set up, build, modify, or recreate it is NOT
- * permitted. See RESTRICTIONS.txt in the root of this package.
- */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
-  LayoutDashboard, NotebookPen, ShieldCheck, Newspaper, Database, Turtle, Moon, Sunrise,
-  Compass, Globe, Layers, Crown, Trophy, Target, TrendingUp, TrendingDown, Gem, Camera, Download,
+  LayoutDashboard, NotebookPen, ShieldCheck, Newspaper, Database, Turtle,
+  Compass, Layers, Crown, Trophy, Target, TrendingUp, TrendingDown, Gem, Camera, Download,
   Upload, Trash2, CalendarDays, Clock, Coins, Landmark, PoundSterling, Star, X, Menu,
   ChevronLeft, ChevronRight, Check, Ban, FileSpreadsheet, Lightbulb, ListChecks, Pencil,
 } from 'lucide-react';
 import {
-  STRATS, SESSIONS, PAIRS, RESULTS, CRT_PURGE, CRT_KEYLEVELS, CRT_CHECKS,
-  loadEntries, saveEntries, isWin, isLoss, isRunning, calcRR, entryRR, entryRR1, rrText,
+  STRATS, SESSIONS, PAIRS, RESULTS, crtPurgeOptions, remapCrtPurge, CRT_KEYLEVELS, CRT_CHECKS, CRT_TIMEFRAMES,
+  loadAllEntries, saveEntries, exportBackupData, importBackupData, isWin, isLoss, isRunning, calcRR, entryRR, entryRR1, rrText,
   statOf, qualityOf, pktNow, pktToday, periods, discNormalize,
+  DAY_VIEWS, isWeekday, loadDayViews, saveDayView, viewAlignment, ALIGNMENT_LABEL, weekDays,
 } from './data.js';
 
-const STRAT_ICONS = { crt: Turtle, midnight: Moon, morning: Sunrise, msfib: Compass, asiafvg: Globe, msnr: Layers };
+const STRAT_ICONS = { crt: Turtle, msfib: Compass, msnr: Layers };
 const NAV = [
-  ['overview', 'Overview', LayoutDashboard, '#d9a94a'],
-  ['journal', 'Journal', NotebookPen, '#9a86c8'],
-  ['discipline', 'Discipline Test', ShieldCheck, '#5fbf8f'],
-  ['news', 'News Calendar', Newspaper, '#c97b8a'],
-  ['backup', 'Backup & Export', Database, '#6fa8c9'],
+  ['overview', 'Overview', LayoutDashboard, '#f0b429'],
+  ['journal', 'Journal', NotebookPen, '#b18cff'],
+  ['discipline', 'Discipline Test', ShieldCheck, '#2fd673'],
+  ['news', 'News Calendar', Newspaper, '#ff5c7a'],
+  ['backup', 'Backup & Export', Database, '#38bdf8'],
 ];
 
-function useAllData(refreshKey) {
-  return useMemo(() => STRATS.map((s) => {
-    const arr = loadEntries(s.key);
-    return { ...s, arr, ...statOf(arr), quality: qualityOf(s, arr) };
-  }), [refreshKey]);
+// Data async load hota hai: screenshots IndexedDB se aate hain,
+// purani entries pehle load par khud migrate ho jati hain.
+function useAllData(refreshKey, setData) {
+  useEffect(() => {
+    let live = true;
+    loadAllEntries().then((byKey) => {
+      if (!live) return;
+      setData(STRATS.map((s) => {
+        const arr = byKey[s.key] || [];
+        return { ...s, arr, ...statOf(arr), quality: qualityOf(s, arr) };
+      }));
+    }).catch(() => { if (live) setData(STRATS.map((s) => ({ ...s, arr: [], ...statOf([]), quality: 0 }))); });
+    return () => { live = false; };
+  }, [refreshKey]);
 }
 function allEntries(data) {
   const all = [];
@@ -47,8 +51,18 @@ export default function App() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [lightbox, setLightbox] = useState('');
   const [toast, setToast] = useState('');
-  const data = useAllData(refreshKey);
-  const refresh = () => setRefreshKey((k) => k + 1);
+  const [data, setData] = useState(null);
+  const [dayViews, setDayViews] = useState(loadDayViews);
+  const onDayView = (date, view) => setDayViews(saveDayView(date, view));
+  useAllData(refreshKey, setData);
+  // Save/delete ke baad wahi arr foran state me — reload ka wait nahi,
+  // warna jaldi dusri entry purani list par save ho kar pehli ura sakti hai.
+  const refresh = (stratId, nextArr) => {
+    if (stratId && nextArr) {
+      setData((prev) => prev && prev.map((d) => (d.id === stratId
+        ? { ...d, arr: nextArr, ...statOf(nextArr), quality: qualityOf(d, nextArr) } : d)));
+    } else setRefreshKey((k) => k + 1);
+  };
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 2600); };
 
   const go = (p) => { setPage(p); setStratId(null); setDrawer(false); window.scrollTo(0, 0); };
@@ -88,15 +102,17 @@ export default function App() {
       </div>
       <div className="drawer-overlay" onClick={() => setDrawer(false)} />
       <main className="main">
-        {page === 'overview' && <Overview data={data} openStrat={openStrat} setLightbox={setLightbox} />}
-        {page === 'journal' && !stratId && <JournalHub data={data} openStrat={openStrat} />}
-        {page === 'journal' && stratId && (
+        {!data && <div className="panel"><p className="muted">Journal load ho raha hai...</p></div>}
+        {data && page === 'overview' && <Overview data={data} openStrat={openStrat} setLightbox={setLightbox} dayViews={dayViews} onDayView={onDayView} />}
+        {data && page === 'journal' && !stratId && <JournalHub data={data} openStrat={openStrat} />}
+        {data && page === 'journal' && stratId && (
           <StrategyPage strat={data.find((d) => d.id === stratId)} back={() => setStratId(null)}
-            refresh={refresh} setLightbox={setLightbox} showToast={showToast} />
+            refresh={refresh} setLightbox={setLightbox} showToast={showToast}
+            dayViews={dayViews} onDayView={onDayView} />
         )}
-        {page === 'discipline' && <Discipline data={data} openStrat={openStrat} showToast={showToast} />}
+        {data && page === 'discipline' && <Discipline data={data} openStrat={openStrat} showToast={showToast} />}
         {page === 'news' && <News />}
-        {page === 'backup' && <Backup data={data} showToast={showToast} />}
+        {data && page === 'backup' && <Backup data={data} showToast={showToast} />}
       </main>
       {lightbox && (
         <div className="lightbox" onClick={() => setLightbox('')}>
@@ -137,13 +153,13 @@ function Progress100({ trades, color }) {
 }
 function MiniBars({ arr, color }) {
   const last = arr.slice(-14);
-  if (!last.length) return <svg viewBox="0 0 130 44" width="100%" height="44"><text x="4" y="26" fill="#7d8aa5" fontSize="10">No setups yet</text></svg>;
+  if (!last.length) return <svg viewBox="0 0 130 44" width="100%" height="44"><text x="4" y="26" fill="#95a7c9" fontSize="10">No setups yet</text></svg>;
   return (
     <svg viewBox="0 0 130 44" width="100%" height="44">
       {last.map((e, i) => {
         const up = isWin(e), dn = isLoss(e), bh = up ? 34 : dn ? 16 : 24;
         return <rect key={i} x={i * 9 + 2} y={40 - bh} width="5.5" height={bh} rx="1.6"
-          fill={up ? color : dn ? '#c97b8a' : isRunning(e) ? '#a794d6' : '#64779c'} opacity=".9" />;
+          fill={up ? color : dn ? '#ff5c7a' : isRunning(e) ? '#a78bfa' : '#7d94bd'} opacity=".9" />;
       })}
     </svg>
   );
@@ -184,8 +200,78 @@ function StratCard({ d, crownsWon, onClick, button }) {
   );
 }
 
+
+/* ── Day View ────────────────────────────────────────── */
+function DayViewPanel({ data, dayViews, onDayView, openStrat }) {
+  const today = pktToday();
+  const week = weekDays();
+  const all = allEntries(data);
+  const counts = { with: 0, against: 0, mixed: 0, none: 0 };
+  all.forEach((e) => { counts[viewAlignment(dayViews[e.date], e.dir)] += 1; });
+  const against = all.filter((e) => viewAlignment(dayViews[e.date], e.dir) === 'against')
+    .sort((a, b) => (String(b.date || '') < String(a.date || '') ? -1 : 1));
+  const oldDays = Object.keys(dayViews).filter((d) => !week.some((w) => w.date === d)).sort().reverse();
+  const viewBadge = (v) => v
+    ? <span className={'badge ' + (v === 'Bullish' ? 'bw' : v === 'Bearish' ? 'bl' : 'bo')}>{v}</span>
+    : <span className="muted">nahi bhara</span>;
+  return (
+    <div className="panel">
+      <h3><CalendarDays size={16} /> Day View — Aaj Ka View</h3>
+      <p className="muted small">Har din (Monday–Friday) ek bar view bhar do: market Bullish hai, Bearish hai ya Mixed.
+        Us din ki saari trades usi view se jud jayengi — view ke against wali trades neeche mistakes me nazar aayengi.</p>
+      {isWeekday(today)
+        ? <div className="form-actions" style={{ marginBottom: 12 }}>
+            {DAY_VIEWS.map((v) => (
+              <button key={v} className={'btn ' + (dayViews[today] === v ? 'btn-gold' : 'btn-ghost')}
+                onClick={() => onDayView(today, v)}>{v}</button>
+            ))}
+            <span className="muted small" style={{ marginLeft: 8 }}>Aaj: {today} — {dayViews[today] || 'view nahi bhara'}</span>
+          </div>
+        : <p className="muted small">Aaj weekend hai ({today}) — Day View sirf Monday–Friday ka hota hai.</p>}
+      <div className="tbl-wrap"><table>
+        <thead><tr><th>Din</th><th>Date</th><th>View</th><th>Trades</th><th>Against</th></tr></thead>
+        <tbody>
+          {week.map((w) => {
+            const dayTrades = all.filter((e) => e.date === w.date);
+            const ag = dayTrades.filter((e) => viewAlignment(dayViews[w.date], e.dir) === 'against').length;
+            return (
+              <tr key={w.date}>
+                <td>{w.name}{w.date === today ? ' (aaj)' : ''}</td><td>{w.date}</td>
+                <td>{viewBadge(dayViews[w.date])}</td><td>{dayTrades.length}</td>
+                <td>{ag ? <span className="badge bl">{ag}</span> : '0'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table></div>
+      <p className="muted small" style={{ marginTop: 10 }}>
+        Sab trades: <b className="green">{counts.with} view ke mutabik</b> · <b className="red">{counts.against} view ke against</b>
+        {' '}· {counts.mixed} mixed day · {counts.none} bina view ke din ki
+      </p>
+      {against.length > 0 && (
+        <>
+          <div className="section-title" style={{ marginTop: 12 }}>Mistakes — View Ke Against Trades</div>
+          {against.slice(0, 10).map((e, i) => (
+            <div key={i} className="recent-row" onClick={() => openStrat(e._strat.id)} style={{ cursor: 'pointer' }}>
+              <span className="dot" style={{ background: e._strat.color }} />
+              <span className="recent-main"><b>{e._strat.short}</b> — {e.dir} trade, din ka view {dayViews[e.date]} tha<br />
+                <small>{e.date} · {e.pair || 'XAUUSD'} · {e.session || ''}</small></span>
+              <span className="badge bl">{e.result || '—'}</span>
+            </div>
+          ))}
+        </>
+      )}
+      {oldDays.length > 0 && (
+        <p className="muted small" style={{ marginTop: 10 }}>
+          Purane din: {oldDays.slice(0, 14).map((d) => d + ' ' + dayViews[d]).join(' · ')}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /* ── Overview ────────────────────────────────────────── */
-function Overview({ data, openStrat, setLightbox }) {
+function Overview({ data, openStrat, setLightbox, dayViews, onDayView }) {
   const P = periods();
   const withPer = data.map((d) => {
     const per = {};
@@ -213,11 +299,11 @@ function Overview({ data, openStrat, setLightbox }) {
   if (days.length < 2) days = [0, tot.setups];
 
   const kpis = [
-    { l: 'Total Setups', v: tot.setups, c: '#9a86c8', Icon: Target, s: days, d: STRATS.length + ' strategies ke sab setups' },
-    { l: 'Total Trades', v: tot.trades, c: '#5fbf8f', Icon: TrendingUp, s: data.map((d) => d.trades), d: tot.setups ? `setups ka ${Math.round((tot.trades / tot.setups) * 100)}% trade liya` : 'abhi koi trade nahi' },
-    { l: 'Wins', v: tot.wins, c: '#d9a94a', Icon: Trophy, s: data.map((d) => d.wins), d: closed ? `win rate ${totWr}%` : 'abhi koi win nahi' },
-    { l: 'Losses', v: tot.losses, c: '#c97b8a', Icon: TrendingDown, s: data.map((d) => d.losses), d: closed ? `loss rate ${100 - totWr}%` : 'abhi koi loss nahi' },
-    { l: 'Overall Win Rate', v: totWr == null ? '—' : totWr + '%', c: '#6fa8c9', Icon: Gem, s: data.map((d) => d.wr || 0), d: `${tot.wins} wins · ${tot.losses} losses` },
+    { l: 'Total Setups', v: tot.setups, c: '#b18cff', Icon: Target, s: days, d: STRATS.length + ' strategies ke sab setups' },
+    { l: 'Total Trades', v: tot.trades, c: '#2fd673', Icon: TrendingUp, s: data.map((d) => d.trades), d: tot.setups ? `setups ka ${Math.round((tot.trades / tot.setups) * 100)}% trade liya` : 'abhi koi trade nahi' },
+    { l: 'Wins', v: tot.wins, c: '#f0b429', Icon: Trophy, s: data.map((d) => d.wins), d: closed ? `win rate ${totWr}%` : 'abhi koi win nahi' },
+    { l: 'Losses', v: tot.losses, c: '#ff5c7a', Icon: TrendingDown, s: data.map((d) => d.losses), d: closed ? `loss rate ${100 - totWr}%` : 'abhi koi loss nahi' },
+    { l: 'Overall Win Rate', v: totWr == null ? '—' : totWr + '%', c: '#38bdf8', Icon: Gem, s: data.map((d) => d.wr || 0), d: `${tot.wins} wins · ${tot.losses} losses` },
   ];
   const recent = all.slice().sort((a, b) => (String(b.date || '') < String(a.date || '') ? -1 : 1)).slice(0, 6);
 
@@ -244,6 +330,8 @@ function Overview({ data, openStrat, setLightbox }) {
         ))}
       </div>
 
+      <DayViewPanel data={data} dayViews={dayViews} onDayView={onDayView} openStrat={openStrat} />
+
       <div className="section-title">Strategies</div>
       <div className="grid-cards">
         {withPer.map((d) => (
@@ -258,7 +346,7 @@ function Overview({ data, openStrat, setLightbox }) {
         <div className="panel">
           <h3><Clock size={16} /> Recent Trades</h3>
           {recent.length ? recent.map((e, i) => {
-            const col = isWin(e) ? '#5fbf8f' : isLoss(e) ? '#c97b8a' : isRunning(e) ? '#a794d6' : '#9fb0cc';
+            const col = isWin(e) ? '#2fd673' : isLoss(e) ? '#ff5c7a' : isRunning(e) ? '#a78bfa' : '#aec2e8';
             return (
               <div key={i} className="recent-row">
                 <span className="dot" style={{ background: e._strat.color }} />
@@ -321,13 +409,13 @@ function PerfChart({ all }) {
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="190" preserveAspectRatio="none">
         <defs>
           <linearGradient id="perfg" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#d9a94a" stopOpacity=".28" />
-            <stop offset="1" stopColor="#d9a94a" stopOpacity="0" />
+            <stop offset="0" stopColor="#f0b429" stopOpacity=".28" />
+            <stop offset="1" stopColor="#f0b429" stopOpacity="0" />
           </linearGradient>
         </defs>
         <line x1={Pd} y1={Y(0)} x2={W - Pd} y2={Y(0)} stroke="#2a3a5f" strokeDasharray="5 5" />
         <polygon points={`${Pd},${Y(0)} ${line} ${X(pts.length - 1)},${Y(0)}`} fill="url(#perfg)" />
-        <polyline points={line} fill="none" stroke="#e3c07a" strokeWidth="3" strokeLinejoin="round" />
+        <polyline points={line} fill="none" stroke="#ffd166" strokeWidth="3" strokeLinejoin="round" />
       </svg>
       <div className="chart-foot"><span>{sorted[0].date}</span><span>Net wins: <b>{cum}</b></span><span>{sorted[sorted.length - 1].date}</span></div>
     </>
@@ -349,7 +437,7 @@ function Donut({ data, total }) {
           return el;
         })}
         <text x="70" y="66" textAnchor="middle" fill="#eef2f8" fontSize="24" fontWeight="800">{total}</text>
-        <text x="70" y="86" textAnchor="middle" fill="#7d8aa5" fontSize="10">SETUPS</text>
+        <text x="70" y="86" textAnchor="middle" fill="#95a7c9" fontSize="10">SETUPS</text>
       </svg>
       <div className="donut-legend">
         {data.map((d) => (
@@ -455,7 +543,7 @@ function CalendarPanel({ all, setLightbox }) {
         <div className="cal-sel">
           <b>{sel}</b> — {selArr.length} setup{selArr.length === 1 ? '' : 's'}
           {selArr.length ? selArr.map((e, i) => {
-            const col = isWin(e) ? '#5fbf8f' : isLoss(e) ? '#c97b8a' : isRunning(e) ? '#a794d6' : '#9fb0cc';
+            const col = isWin(e) ? '#2fd673' : isLoss(e) ? '#ff5c7a' : isRunning(e) ? '#a78bfa' : '#aec2e8';
             return (
               <div key={i} className="cal-sel-row">
                 <span style={{ color: e._strat.color }}><StratIcon id={e._strat.id} size={14} /> {e._strat.short}</span>
@@ -504,11 +592,11 @@ function entryShots(e) {
   return [(e && e.shot) || '', '', ''];
 }
 
-function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
+function StrategyPage({ strat, back, refresh, setLightbox, showToast, dayViews, onDayView }) {
   const today = pktToday();
   const [form, setForm] = useState({
     date: today, pair: 'XAUUSD', session: 'London', dir: 'Buy', result: 'Running',
-    purge: CRT_PURGE[0], keyLevel: 'OB', model: strat.models ? strat.models[0] : '',
+    purge: crtPurgeOptions(today)[0], timeframe: '1H', keyLevel: 'OB', model: strat.models ? strat.models[0] : '',
     entry: '', sl: '', tp1: '', tp2: '', notes: '',
   });
   const [checks, setChecks] = useState({});
@@ -538,6 +626,13 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
   }, [activeShot]);
 
   const arr = strat.arr.slice().sort((a, b) => b.id - a.id);
+  const purgeOptions = crtPurgeOptions(form.date);
+  // Purani entry ka label (maslan '1 PM (Winter)') edit me waisa hi rahe, ghayab na ho.
+  const purgeSelectOptions = form.purge && !purgeOptions.includes(form.purge)
+    ? [form.purge, ...purgeOptions] : purgeOptions;
+  const onDateChange = (v) => setForm((f) => ({
+    ...f, date: v, purge: strat.crt ? remapCrtPurge(f.purge, f.date, v) : f.purge,
+  }));
   const r1 = calcRR(form.dir, form.entry, form.sl, form.tp1);
   const r2 = calcRR(form.dir, form.entry, form.sl, form.tp2);
   const rrFilled = form.entry && form.sl && (form.tp1 || form.tp2);
@@ -552,7 +647,7 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
     setForm({
       date: e.date || today, pair: e.pair || 'XAUUSD', session: e.session || 'London',
       dir: e.dir || 'Buy', result: e.result || 'Running',
-      purge: e.purge || CRT_PURGE[0], keyLevel: e.keyLevel || 'OB',
+      purge: e.purge || crtPurgeOptions(e.date || today)[0], timeframe: e.timeframe || '1H', keyLevel: e.keyLevel || 'OB',
       model: e.model || (strat.models ? strat.models[0] : ''),
       entry: e.entry ?? '', sl: e.sl ?? '', tp1: e.tp1 ?? '', tp2: e.tp2 ?? '', notes: e.notes || '',
     });
@@ -566,18 +661,18 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
     setTimeout(() => formPanelRef.current && formPanelRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
 
-  const add = () => {
+  const add = async () => {
     let entry;
     if (strat.crt) {
       entry = {
-        id: editingId ?? Date.now(), date: form.date, pair: form.pair, purge: form.purge, session: form.session,
+        id: editingId ?? Date.now(), date: form.date, pair: form.pair, purge: form.purge, timeframe: form.timeframe || '1H', session: form.session,
         dir: form.dir, keyLevel: form.keyLevel, result: form.result,
         keyLevelTha: !!checks.keyLevelTha, strong: !!checks.strong, tbs: !!checks.tbs,
         aPlus: !!checks.aPlus, model1: !!checks.model1, entryTaken: !!checks.entryTaken,
         entry: form.entry, sl: form.sl, tp1: form.tp1, tp2: form.tp2,
         rr: calcRR(form.dir, form.entry, form.sl, form.tp2) ?? calcRR(form.dir, form.entry, form.sl, form.tp1),
         rr1: calcRR(form.dir, form.entry, form.sl, form.tp1),
-        notes: form.notes, shots, shot: shots.find(Boolean) || '',
+        notes: form.notes, shots,
       };
     } else {
       entry = {
@@ -588,27 +683,29 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
         entry: form.entry, sl: form.sl, tp1: form.tp1, tp2: form.tp2,
         rr: calcRR(form.dir, form.entry, form.sl, form.tp2) ?? calcRR(form.dir, form.entry, form.sl, form.tp1),
         rr1: calcRR(form.dir, form.entry, form.sl, form.tp1),
-        notes: form.notes, shots, shot: shots.find(Boolean) || '',
+        notes: form.notes, shots,
       };
     }
-    saveEntries(strat.key, editingId != null
+    const nextArr = editingId != null
       ? strat.arr.map((e) => (e.id === editingId ? { ...e, ...entry } : e))
-      : [...strat.arr, entry]);
+      : [...strat.arr, entry];
+    try { await saveEntries(strat.key, nextArr); } catch { return; }
     showToast(editingId != null
       ? strat.name + ' setup update ho gaya — result: ' + entry.result
       : entry.result === 'Running'
         ? strat.name + ' running trade save ho gaya — close ho to pencil se result badal lena.'
         : strat.name + ' setup save ho gaya.');
     resetForm();
-    refresh();
+    refresh(strat.id, nextArr);
   };
 
-  const del = (id) => {
+  const del = async (id) => {
     if (!confirm('Ye setup delete kar dun?')) return;
     if (editingId === id) resetForm();
-    saveEntries(strat.key, strat.arr.filter((e) => e.id !== id));
+    const nextArr = strat.arr.filter((e) => e.id !== id);
+    try { await saveEntries(strat.key, nextArr); } catch { return; }
     showToast('Setup delete ho gaya.');
-    refresh();
+    refresh(strat.id, nextArr);
   };
 
   const stats = [
@@ -628,7 +725,7 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
         <div>
           <div className="hero-kicker">{strat.crt ? 'CRT Journal' : 'Strategy Journal'}</div>
           <h1>{strat.crt ? 'CRT Setups' : strat.name}</h1>
-          <p>{strat.crt ? '1H CRT + M1/M3 entry' : 'Sirf is strategy ke setups'} · har setup likhna hai, win ho ya loss</p>
+          <p>{strat.crt ? '1H / 2H / 3H / 4H CRT + M1/M3 entry' : 'Sirf is strategy ke setups'} · har setup likhna hai, win ho ya loss</p>
         </div>
         <div className="hero-wr">
           <span>Win Rate</span>
@@ -657,12 +754,29 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
         <div className="section-title">{editingId != null ? 'Setup Edit Karo' : 'Naya Setup Likho'} — {strat.name}</div>
         <p className="muted small" style={{ marginBottom: 10 }}>Trade abhi chal raha hai to Result <b>Running</b> rakh kar save kar do. Close ho jaye to neeche entry par pencil dabao, Win/Loss jo hai wo select karke Update Save kar do.</p>
         <div className="form-grid">
-          <div className="fg"><label>Date</label><input type="date" value={form.date} onChange={(e) => set('date', e.target.value)} /></div>
+          <div className="fg"><label>Date</label><input type="date" value={form.date} onChange={(e) => onDateChange(e.target.value)} /></div>
+          <div className="fg"><label>Day View (din ka view, ek bar)</label>
+            {isWeekday(form.date)
+              ? <select value={dayViews[form.date] || ''} onChange={(e) => onDayView(form.date, e.target.value)}>
+                  <option value="">— View chuno —</option>
+                  {DAY_VIEWS.map((v) => <option key={v}>{v}</option>)}
+                </select>
+              : <input type="text" value="Weekend — view nahi" disabled />}
+            {isWeekday(form.date) && dayViews[form.date] && (
+              <small className={viewAlignment(dayViews[form.date], form.dir) === 'against' ? 'red' : 'green'}>
+                {form.dir} trade — {ALIGNMENT_LABEL[viewAlignment(dayViews[form.date], form.dir)]}
+              </small>
+            )}
+          </div>
           <div className="fg"><label>Pair</label>
             <select value={form.pair} onChange={(e) => set('pair', e.target.value)}>{PAIRS.map((p) => <option key={p}>{p}</option>)}</select></div>
           {strat.crt && (
             <div className="fg"><label>Purge Hour (PKT)</label>
-              <select value={form.purge} onChange={(e) => set('purge', e.target.value)}>{CRT_PURGE.map((p) => <option key={p}>{p}</option>)}</select></div>
+              <select value={form.purge} onChange={(e) => set('purge', e.target.value)}>{purgeSelectOptions.map((p) => <option key={p}>{p}</option>)}</select></div>
+          )}
+          {strat.crt && (
+            <div className="fg"><label>CRT Timeframe</label>
+              <select value={form.timeframe || '1H'} onChange={(e) => set('timeframe', e.target.value)}>{CRT_TIMEFRAMES.map((p) => <option key={p}>{p}</option>)}</select></div>
           )}
           <div className="fg"><label>Session</label>
             <select value={form.session} onChange={(e) => set('session', e.target.value)}>{SESSIONS.map((p) => <option key={p}>{p}</option>)}</select></div>
@@ -763,10 +877,10 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
         <div className="tbl-wrap">
           <table>
             <thead><tr>
-              <th>Date</th><th>Pair</th>{strat.crt && <th>Purge</th>}<th>Session</th><th>Dir</th>
+              <th>Date</th><th>Pair</th>{strat.crt && <th>Purge</th>}{strat.crt && <th>TF</th>}<th>Session</th><th>Dir</th>
               {strat.crt && <th>Key Level</th>}{strat.models && <th>Model</th>}
               <th>Checklist</th><th>Entry</th><th>SL</th><th>TP1</th><th>TP2</th><th>RR</th>
-              <th>Result</th><th><Camera size={14} /></th><th>Notes</th><th></th>
+              <th>Result</th><th>Day View</th><th><Camera size={14} /></th><th>Notes</th><th></th>
             </tr></thead>
             <tbody>
               {!arr.length && (
@@ -782,6 +896,7 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
                     <td>{e.date}</td>
                     <td><span className="badge bo">{e.pair || 'XAUUSD'}</span></td>
                     {strat.crt && <td>{e.purge}</td>}
+                    {strat.crt && <td>{e.timeframe || '1H'}</td>}
                     <td>{e.session}</td>
                     <td><span className={'badge ' + (e.dir === 'Buy' ? 'bw' : 'bl')}>{e.dir}</span></td>
                     {strat.crt && <td>{e.keyLevel}</td>}
@@ -796,6 +911,12 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast }) {
                     <td>{e.entry || '—'}</td><td>{e.sl || '—'}</td><td>{e.tp1 || '—'}</td><td>{e.tp2 || '—'}</td>
                     <td><span className="badge bo" title={'TP1 RR: ' + rrText(entryRR1(e))}>{rrText(entryRR(e))}</span></td>
                     <td><span className={'badge ' + rb}>{e.result}</span></td>
+                    <td>{dayViews[e.date]
+                      ? <span className={'badge ' + (viewAlignment(dayViews[e.date], e.dir) === 'with' ? 'bw'
+                          : viewAlignment(dayViews[e.date], e.dir) === 'against' ? 'bl' : 'bo')}
+                          title={ALIGNMENT_LABEL[viewAlignment(dayViews[e.date], e.dir)]}>
+                          {dayViews[e.date]}{viewAlignment(dayViews[e.date], e.dir) === 'against' ? ' ✕' : ''}</span>
+                      : <span className="muted">—</span>}</td>
                     <td>{entryShots(e).some(Boolean)
                       ? <span className="shot-thumbs">{entryShots(e).map((src, i) => src
                         ? <img key={i} className="thumb thumb-sm" src={src} alt={SHOT_LABELS[i]}
@@ -826,7 +947,7 @@ function exportStrategy(strat, showToast) {
     let r;
     if (strat.crt) {
       r = {
-        'Date': e.date || '', 'Pair': e.pair || 'XAUUSD', 'Purge Hour': e.purge || '', 'Session': e.session || '',
+        'Date': e.date || '', 'Pair': e.pair || 'XAUUSD', 'Purge Hour': e.purge || '', 'CRT Timeframe': e.timeframe || '1H', 'Session': e.session || '',
         'Direction': e.dir || '', 'Key Level': e.keyLevel || '',
         'Key Level Tha': yn(e.keyLevelTha), 'Candle Strong': yn(e.strong),
         'TBS Hua': yn(e.tbs), 'A+ TBS': yn(e.aPlus), 'Model #1 Bana': yn(e.model1), 'Entry Li': yn(e.entryTaken),
@@ -925,7 +1046,7 @@ function Discipline({ data, openStrat, showToast }) {
 
   const grade = score === null ? 'No Data' : score >= 80 ? 'Excellent' : score >= 65 ? 'Good' : score >= 50 ? 'Average' : 'Weak';
   const ringC = 2 * Math.PI * 74;
-  const ringColor = score === null ? '#2a3a5f' : score >= 65 ? '#5fbf8f' : score >= 50 ? '#d9a94a' : '#c97b8a';
+  const ringColor = score === null ? '#2a3a5f' : score >= 65 ? '#2fd673' : score >= 50 ? '#f0b429' : '#ff5c7a';
   const fmt = (iso) => {
     if (!iso) return '—';
     const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -973,10 +1094,10 @@ function Discipline({ data, openStrat, showToast }) {
         <div className="dx-right">
           <div className="dx-mini-row">
             {[
-              ['Checklist Done', `${tot.full} / ${tot.total}`, pctOf(tot.full), '#5fbf8f', Check],
-              ['Rule Breaks', tot.breaks, pctOf(tot.breaks), '#c97b8a', X],
-              ['No-Trade Setups', tot.noTrade, pctOf(tot.noTrade), '#9fb0cc', Ban],
-              ['Journal Days', `${journalDays} / ${range.days}`, journalPct, '#6fa8c9', CalendarDays],
+              ['Checklist Done', `${tot.full} / ${tot.total}`, pctOf(tot.full), '#2fd673', Check],
+              ['Rule Breaks', tot.breaks, pctOf(tot.breaks), '#ff5c7a', X],
+              ['No-Trade Setups', tot.noTrade, pctOf(tot.noTrade), '#aec2e8', Ban],
+              ['Journal Days', `${journalDays} / ${range.days}`, journalPct, '#38bdf8', CalendarDays],
             ].map(([l, v, p, c, Icon]) => (
               <div key={l} className="dx-mini" style={{ '--c': c }}>
                 <div className="ico-box" style={{ '--c': c }}><Icon size={17} /></div>
@@ -1011,7 +1132,7 @@ function Discipline({ data, openStrat, showToast }) {
             : (
               <>
                 <div className="mistake-body">
-                  <div className="ico-box" style={{ '--c': '#c97b8a' }}><Ban size={18} /></div>
+                  <div className="ico-box" style={{ '--c': '#ff5c7a' }}><Ban size={18} /></div>
                   <div>
                     <div className="mistake-nm">“{top.label}” miss kiya</div>
                     <div className="muted small">
@@ -1077,7 +1198,7 @@ function Discipline({ data, openStrat, showToast }) {
           </div>
         </div>
         <div className="dx-motivate">
-          <div className="ico-box" style={{ '--c': '#d9a94a' }}><Target size={20} /></div>
+          <div className="ico-box" style={{ '--c': '#f0b429' }}><Target size={20} /></div>
           <div><b>Be Disciplined. Trade Like a Professional.</b>
             <span>Small improvements make a big difference.</span></div>
           <TrendingUp size={22} className="gold-ico" />
@@ -1102,8 +1223,8 @@ function News() {
     inner.style.height = 'calc(100% - 32px)'; inner.style.width = '100%';
     wrap.appendChild(inner);
     const credit = document.createElement('div');
-    credit.style.cssText = 'font-size:11px;color:#7d8aa5;padding:6px 10px';
-    credit.innerHTML = '<a href="https://www.tradingview.com/economic-calendar/" target="_blank" rel="noopener" style="color:#9fb0cc">Economic Calendar</a> by TradingView';
+    credit.style.cssText = 'font-size:11px;color:#95a7c9;padding:6px 10px';
+    credit.innerHTML = '<a href="https://www.tradingview.com/economic-calendar/" target="_blank" rel="noopener" style="color:#aec2e8">Economic Calendar</a> by TradingView';
     wrap.appendChild(credit);
     const sc = document.createElement('script');
     sc.type = 'text/javascript'; sc.async = true;
@@ -1145,11 +1266,8 @@ function downloadBlob(content, name, type) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
 }
 function Backup({ data, showToast }) {
-  const download = () => {
-    const keys = [];
-    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k) keys.push(k); }
-    const out = {};
-    keys.sort().forEach((k) => { out[k] = localStorage.getItem(k); });
+  const download = async () => {
+    const out = await exportBackupData();
     downloadBlob(
       JSON.stringify({ app: 'HassanFX Journal', exportedAt: new Date().toISOString(), data: out }, null, 2),
       'HassanFX-Backup-' + pktToday() + '.json', 'application/json');
@@ -1161,13 +1279,14 @@ function Backup({ data, showToast }) {
       const rows = s.arr.map((e) => {
         const r = { pair: e.pair || 'XAUUSD' };
         Object.keys(e).forEach((k) => {
-          if (k === 'shots') return;
+          if (k === 'shots' || k === 'shotKeys') return;
           r[k] = k === 'shot' ? (e.shot ? 'Yes' : 'No')
             : Array.isArray(e[k]) ? e[k].map((v) => (v ? 'Yes' : 'No')).join(', ') : e[k];
         });
         r.screenshot_setup = entryShots(e)[0] ? 'Yes' : 'No';
         r.screenshot_entry = entryShots(e)[1] ? 'Yes' : 'No';
         r.screenshot_result = entryShots(e)[2] ? 'Yes' : 'No';
+        if (s.crt && !r.timeframe) r.timeframe = '1H';
         if (r.rr === undefined || r.rr === null) r.rr = entryRR(e);
         if (r.rr1 === undefined || r.rr1 === null) r.rr1 = entryRR1(e);
         return r;
@@ -1181,12 +1300,12 @@ function Backup({ data, showToast }) {
     const f = input.files && input.files[0];
     if (!f) return;
     const rd = new FileReader();
-    rd.onload = () => {
+    rd.onload = async () => {
       try {
         const obj = JSON.parse(rd.result);
         if (!obj || obj.app !== 'HassanFX Journal' || !obj.data) throw new Error('Ye HassanFX backup file nahi hai.');
         if (!confirm('Backup import karne se maujooda journal data is file wale data se badal jayega. Aage badhun?')) return;
-        Object.keys(obj.data).forEach((k) => localStorage.setItem(k, obj.data[k]));
+        await importBackupData(obj.data);
         alert('Backup import ho gaya. Page refresh ho raha hai.');
         location.reload();
       } catch (e) { alert('Import nahi hua: ' + e.message); }
