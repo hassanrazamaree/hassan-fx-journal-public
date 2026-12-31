@@ -1355,15 +1355,97 @@ function downloadBlob(content, name, type) {
   document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
 }
+// Bina library ke saada ZIP (stored, no compression) — images pehle
+// hi JPEG hain, dobara compress karne ka khaas faida nahi.
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function makeZip(files) {
+  const enc = new TextEncoder();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  const now = new Date();
+  const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+  const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 127) << 9)
+    | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+  files.forEach((f) => {
+    const name = enc.encode(f.name);
+    const crc = crc32(f.bytes);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x800, true);
+    local.setUint16(8, 0, true);
+    local.setUint16(10, dosTime, true);
+    local.setUint16(12, dosDate, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, f.bytes.length, true);
+    local.setUint32(22, f.bytes.length, true);
+    local.setUint16(26, name.length, true);
+    chunks.push(new Uint8Array(local.buffer), name, f.bytes);
+    const cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true);
+    cen.setUint16(4, 20, true);
+    cen.setUint16(6, 20, true);
+    cen.setUint16(8, 0x800, true);
+    cen.setUint16(10, 0, true);
+    cen.setUint16(12, dosTime, true);
+    cen.setUint16(14, dosDate, true);
+    cen.setUint32(16, crc, true);
+    cen.setUint32(20, f.bytes.length, true);
+    cen.setUint32(24, f.bytes.length, true);
+    cen.setUint16(28, name.length, true);
+    cen.setUint32(42, offset, true);
+    central.push(new Uint8Array(cen.buffer), name);
+    offset += 30 + name.length + f.bytes.length;
+  });
+  const centralSize = central.reduce((a, c) => a + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+function dataUrlToBytes(src) {
+  const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(src || '');
+  if (!m) return null;
+  const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }[m[1]] || 'jpg';
+  if (!m[2]) return { ext, bytes: new TextEncoder().encode(decodeURIComponent(m[3])) };
+  const bin = atob(m[3].replace(/\s/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { ext, bytes };
+}
+const safeFilePart = (v) => String(v || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'trade';
+
 function Backup({ data, showToast }) {
-  const download = async () => {
+  const backupJson = async () => {
     const out = await exportBackupData();
-    downloadBlob(
-      JSON.stringify({ app: 'HassanFX Journal', exportedAt: new Date().toISOString(), data: out }, null, 2),
-      'HassanFX-Backup-' + pktToday() + '.json', 'application/json');
-    showToast('Poora backup download ho gaya');
+    return {
+      out,
+      text: JSON.stringify({ app: 'HassanFX Journal', exportedAt: new Date().toISOString(), data: out }, null, 2),
+    };
   };
-  const excelAll = () => {
+  const download = async () => {
+    const { text } = await backupJson();
+    downloadBlob(text, 'HassanFX-Backup-' + pktToday() + '.json', 'application/json');
+    showToast('Poora backup download ho gaya — screenshots bhi isi JSON me hain');
+  };
+  const buildExcelWorkbook = () => {
     const wb = XLSX.utils.book_new();
     data.forEach((s) => {
       const rows = s.arr.map((e) => {
@@ -1384,7 +1466,76 @@ function Backup({ data, showToast }) {
       XLSX.utils.book_append_sheet(wb,
         XLSX.utils.json_to_sheet(rows.length ? rows : [{ note: 'No entries yet' }]), s.short.slice(0, 31));
     });
-    XLSX.writeFile(wb, 'HassanFX-All-Strategies-' + pktToday() + '.xlsx');
+    return wb;
+  };
+  const excelAll = () => {
+    XLSX.writeFile(buildExcelWorkbook(), 'HassanFX-All-Strategies-' + pktToday() + '.xlsx');
+  };
+  // Ek hi ZIP me sab kuch: restore wali JSON (images andar embedded),
+  // Excel trade history, aur saari images alag files me date sequence me.
+  const downloadZip = async () => {
+    const { out, text } = await backupJson();
+    const enc = new TextEncoder();
+    const files = [
+      { name: 'HassanFX-Backup-' + pktToday() + '.json', bytes: enc.encode(text) },
+      {
+        name: 'HassanFX-All-Strategies-' + pktToday() + '.xlsx',
+        bytes: new Uint8Array(XLSX.write(buildExcelWorkbook(), { type: 'array', bookType: 'xlsx' })),
+      },
+    ];
+    const slotNames = ['1-setup', '2-entry', '3-result'];
+    let imageCount = 0;
+    const addImages = (folder, entries) => {
+      const sorted = entries
+        .map((e, i) => ({ e, i }))
+        .sort((a, b) => String(a.e.date || '').localeCompare(String(b.e.date || '')) || a.i - b.i);
+      sorted.forEach(({ e }, idx) => {
+        entryShots(e).forEach((src, slot) => {
+          if (!src) return;
+          const img = dataUrlToBytes(src);
+          if (!img) return;
+          imageCount++;
+          const seq = String(idx + 1).padStart(3, '0');
+          files.push({
+            name: 'images/' + folder + '/' + seq + '_' + safeFilePart(e.date || 'no-date')
+              + '_' + safeFilePart(e.pair || 'XAUUSD') + '_' + safeFilePart(e.dir || '')
+              + '_' + safeFilePart(e.result || '') + '_' + slotNames[slot] + '.' + img.ext,
+            bytes: img.bytes,
+          });
+        });
+      });
+    };
+    data.forEach((s) => addImages(safeFilePart(s.short), s.arr));
+    // Remove hui strategies ka purana data bhi backup me hai — un ki
+    // images bhi ZIP me alag folder me aa jayen.
+    [['midnight_journal_entries', 'Archived-Midnight-Range'],
+      ['morning_journal_entries', 'Archived-Morning-Range'],
+      ['asia_fvg_journal_entries', 'Archived-Asia-Session-FVG']].forEach(([key, folder]) => {
+      try {
+        const arr = JSON.parse(out[key] || '[]');
+        if (Array.isArray(arr) && arr.length) addImages(folder, arr);
+      } catch {}
+    });
+    files.push({
+      name: 'README.txt',
+      bytes: enc.encode([
+        'HassanFX Journal — poora backup ' + pktToday(),
+        '',
+        'Is ZIP me sab kuch ek saath hai:',
+        '1. HassanFX-Backup-' + pktToday() + '.json — asal restore file.',
+        '   Trade history aur saari screenshots isi ke andar hain.',
+        '   Browser change ho to journal ke Backup Import me yehi file dena.',
+        '2. HassanFX-All-Strategies-' + pktToday() + '.xlsx — Excel trade history.',
+        '   Excel me asal images nahi hotin, sirf screenshot Yes/No likha hota hai.',
+        '3. images/ folder — saari screenshots alag files me, strategy ke',
+        '   folder me date ki sequence me (001, 002, ...). Naam me date,',
+        '   pair, direction, result aur setup/entry/result likha hai.',
+        '',
+        'Kul images: ' + imageCount,
+      ].join('\n')),
+    });
+    downloadBlob(makeZip(files), 'HassanFX-Poora-Backup-' + pktToday() + '.zip', 'application/zip');
+    showToast('ZIP backup download ho gaya — JSON, Excel aur ' + imageCount + ' images ek saath');
   };
   const importFile = (input) => {
     const f = input.files && input.files[0];
@@ -1406,18 +1557,24 @@ function Backup({ data, showToast }) {
   return (
     <div className="bottom-grid cols-2">
       <div className="panel">
-        <h3><Download size={16} /> Poora Backup (JSON)</h3>
-        <p className="muted">Journal data sirf is browser me hai. Sab strategies, discipline notes aur settings
-          ek file me — browser change ho to yahin se import kar lena.</p>
-        <button className="btn btn-gold" onClick={download}>Backup Download Karo</button>
+        <h3><Download size={16} /> Poora Backup — Sab Kuch Ek ZIP Me</h3>
+        <p className="muted">Journal data sirf is browser me hai. Ek ZIP download karo, us ke andar
+          restore wali JSON, Excel trade history aur saari screenshots alag images me
+          date ki sequence me milengi.</p>
+        <button className="btn btn-gold" onClick={downloadZip}>ZIP Backup Download Karo</button>
+        <p className="muted" style={{ marginTop: 16 }}>Sirf JSON chahiye to ye bhi poora backup hai —
+          trade history aur screenshots isi JSON ke andar hain, alag se images download nahi karni.</p>
+        <button className="btn btn-ghost" onClick={download}>Sirf JSON Download Karo</button>
         <h3 style={{ marginTop: 24 }}><Upload size={16} /> Backup Import</h3>
-        <p className="muted">Pehle download ki hui HassanFX backup file chuno.</p>
+        <p className="muted">Pehle download ki hui HassanFX backup JSON file chuno.
+          ZIP download ki thi to pehle usay khol kar andar wali JSON dena.</p>
         <input type="file" accept=".json,application/json" className="file-input"
           onChange={(e) => importFile(e.target)} />
       </div>
       <div className="panel">
         <h3><FileSpreadsheet size={16} /> Excel Export — Sab Strategies</h3>
-        <p className="muted">Har strategy ki alag sheet, ek Excel file me.</p>
+        <p className="muted">Har strategy ki alag sheet, ek Excel file me. Excel me asal images
+          nahi hotin, sirf screenshot Yes/No likha hota hai — images ZIP ya JSON backup me aati hain.</p>
         <button className="btn btn-gold" onClick={excelAll}>Excel Download Karo</button>
         {data.map((s) => (
           <div key={s.id} className="backup-row">
