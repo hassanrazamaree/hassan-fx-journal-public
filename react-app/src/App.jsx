@@ -4,7 +4,7 @@ import {
   LayoutDashboard, NotebookPen, ShieldCheck, Newspaper, Database, Turtle,
   Compass, Globe, Layers, Crown, Trophy, Target, TrendingUp, TrendingDown, Gem, Camera, Download,
   Upload, Trash2, CalendarDays, Clock, Coins, Landmark, PoundSterling, Star, X, Menu,
-  ChevronLeft, ChevronRight, Check, Ban, FileSpreadsheet, Lightbulb, ListChecks, Pencil,
+  ChevronLeft, ChevronRight, Check, Ban, FileSpreadsheet, Lightbulb, ListChecks, Pencil, Flame, Sparkles, History,
 } from 'lucide-react';
 import {
   STRATS, SESSIONS, PAIRS, RESULTS, crtPurgeOptions, remapCrtPurge, CRT_KEYLEVELS, CRT_CHECKS, CRT_TIMEFRAMES,
@@ -173,6 +173,95 @@ function Spark({ vals, color }) {
     </svg>
   );
 }
+/* Card ke neeche mazedar details — sab data entries se live hisab */
+function CardDetails({ d }) {
+  const sorted = [...d.arr].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const taken = sorted.filter((e) => e.result && e.result !== 'No Trade');
+  const closed = taken.filter((e) => e.result !== 'Running');
+  const wl = closed.filter((e) => isWin(e) || isLoss(e));
+  const last = taken[taken.length - 1] || null;
+  // Streak: aakhri trades se lagataar win ya loss
+  let streak = 0, streakWin = null;
+  for (let i = wl.length - 1; i >= 0; i--) {
+    const w = isWin(wl[i]);
+    if (streakWin === null) { streakWin = w; streak = 1; }
+    else if (w === streakWin) streak++;
+    else break;
+  }
+  // Best RR sirf jeeti hui trades me
+  let best = null;
+  closed.filter(isWin).forEach((e) => { const r = entryRR(e); if (r !== null && (!best || r > best.r)) best = { r, date: e.date }; });
+  // Is hafte (Monday se) ka result + net R
+  const weekFrom = periods().list[0].from;
+  const week = closed.filter((e) => (e.date || '') >= weekFrom);
+  const wW = week.filter(isWin).length, wL = week.filter(isLoss).length;
+  const rOf = (e) => (isWin(e) ? (entryRR(e) ?? 1) : isLoss(e) ? -1 : 0);
+  const weekR = week.reduce((a, e) => a + rOf(e), 0);
+  // Equity curve: cumulative R
+  const eq = [0]; closed.forEach((e) => eq.push(Math.round((eq[eq.length - 1] + rOf(e)) * 100) / 100));
+  const netR = eq[eq.length - 1];
+  const qPct = d.setups ? Math.round((d.quality / d.setups) * 100) : 0;
+  const lastCls = !last ? '' : isWin(last) ? 'green' : isLoss(last) ? 'red' : isRunning(last) ? 'purple-t' : 'gold';
+  const W = 260, H = 54, pad = 5;
+  const mn = Math.min(...eq, 0), mx = Math.max(...eq, 0), span = (mx - mn) || 1;
+  const px = (i) => pad + (i * (W - pad * 2)) / Math.max(1, eq.length - 1);
+  const py = (v) => H - pad - ((v - mn) / span) * (H - pad * 2);
+  const line = eq.map((v, i) => `${px(i).toFixed(1)},${py(v).toFixed(1)}`).join(' ');
+  const area = `${pad},${H - pad} ${line} ${px(eq.length - 1).toFixed(1)},${H - pad}`;
+  const gid = 'eq-' + d.id;
+  return (
+    <div className="card-extra">
+      <div className="ce-last">
+        <span className="ce-lbl"><History size={12} /> Last Trade</span>
+        {last
+          ? <span className="ce-last-v"><b className={lastCls}>{last.result}</b><small>{last.date || '—'}{last.dir ? ' · ' + last.dir : ''}{last.pair ? ' · ' + last.pair : ''}</small></span>
+          : <span className="ce-empty">Abhi pehli trade ka wait hai</span>}
+      </div>
+      <div className="ce-grid">
+        <div className="ce-tile">
+          <span className="ce-lbl"><Flame size={12} /> Streak</span>
+          <b className={streak ? (streakWin ? 'green' : 'red') : ''}>{streak ? streak + (streakWin ? ' Win' : ' Loss') : '—'}</b>
+          <small>{streak ? (streakWin ? 'aag lagi hui hai' : 'sabar, setup ka wait') : 'koi trade nahi'}</small>
+        </div>
+        <div className="ce-tile">
+          <span className="ce-lbl"><Trophy size={12} /> Best RR</span>
+          <b className="gold">{best ? rrText(best.r) : '—'}</b>
+          <small>{best ? best.date || '' : 'pehli win par ayega'}</small>
+        </div>
+        <div className="ce-tile">
+          <span className="ce-lbl"><CalendarDays size={12} /> Is Hafte</span>
+          <b>{week.length ? `${wW}W · ${wL}L` : '—'}</b>
+          <small className={weekR > 0 ? 'green' : weekR < 0 ? 'red' : ''}>{week.length ? (weekR > 0 ? '+' : '') + weekR.toFixed(2) + 'R' : 'is hafte koi trade nahi'}</small>
+        </div>
+        <div className="ce-tile">
+          <span className="ce-lbl"><Sparkles size={12} /> Quality</span>
+          <b className="gold">{d.quality}<small className="ce-of"> / {d.setups}</small></b>
+          <span className="ce-stars">{[1, 2, 3, 4, 5].map((i) => (
+            <Star key={i} size={11} className={qPct >= i * 20 ? 'star-on' : 'star-off'} fill={qPct >= i * 20 ? 'currentColor' : 'none'} />
+          ))}</span>
+        </div>
+      </div>
+      <div className="ce-eq">
+        <div className="ce-eq-head">
+          <span className="ce-lbl"><TrendingUp size={12} /> Equity Curve</span>
+          <b className={netR > 0 ? 'green' : netR < 0 ? 'red' : ''}>{closed.length ? (netR > 0 ? '+' : '') + netR.toFixed(2) + 'R' : '—'}</b>
+        </div>
+        {closed.length
+          ? <svg viewBox={`0 0 ${W} ${H}`} width="100%" height="54" preserveAspectRatio="none" className="ce-svg">
+              <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={d.color} stopOpacity=".45" />
+                <stop offset="100%" stopColor={d.color} stopOpacity="0" />
+              </linearGradient></defs>
+              <line x1={pad} x2={W - pad} y1={py(0)} y2={py(0)} stroke="#30497a" strokeDasharray="3 4" strokeWidth="1" />
+              <polygon points={area} fill={`url(#${gid})`} />
+              <polyline points={line} fill="none" stroke={d.color} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx={px(eq.length - 1)} cy={py(netR)} r="3.4" fill={d.color} stroke="#0a1128" strokeWidth="1.4" />
+            </svg>
+          : <div className="ce-eq-empty">Pehli closed trade par curve banegi</div>}
+      </div>
+    </div>
+  );
+}
 function StratCard({ d, crownsWon, onClick, button }) {
   return (
     <div className="card" style={{ '--c': d.color }} onClick={onClick} title="Journal kholo">
@@ -195,6 +284,7 @@ function StratCard({ d, crownsWon, onClick, button }) {
         <span>Avg RR<b className="gold">{rrText(d.avgRR)}</b></span>
         <span>Setups<b>{d.setups}</b></span>
       </div>
+      <CardDetails d={d} />
       {button && <button className="btn btn-gold open-btn">Setup Kholo →</button>}
     </div>
   );
