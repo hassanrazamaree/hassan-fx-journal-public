@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   LayoutDashboard, NotebookPen, ShieldCheck, Newspaper, Database, Turtle,
-  Compass, Layers, Crown, Trophy, Target, TrendingUp, TrendingDown, Gem, Camera, Download,
+  Compass, Globe, Layers, Crown, Trophy, Target, TrendingUp, TrendingDown, Gem, Camera, Download,
   Upload, Trash2, CalendarDays, Clock, Coins, Landmark, PoundSterling, Star, X, Menu,
   ChevronLeft, ChevronRight, Check, Ban, FileSpreadsheet, Lightbulb, ListChecks, Pencil,
 } from 'lucide-react';
