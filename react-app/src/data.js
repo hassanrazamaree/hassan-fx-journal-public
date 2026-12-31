@@ -432,10 +432,48 @@ export function entryRR(e) {
 }
 export function entryRR1(e) {
   if (!e) return null;
-  if (isFinite(parseFloat(e.rr1))) return parseFloat(e.rr1);
-  return calcRR(e.dir, e.entry, e.sl, e.tp1);
+  const r1 = calcRR(e.dir, e.entry, e.sl, e.tp1);
+  if (r1 !== null) return r1;
+  return isFinite(parseFloat(e.rr1)) ? parseFloat(e.rr1) : null;
 }
-export const rrText = (rr) => (rr === null || rr === undefined ? '—' : '1:' + Math.round(rr * 100) / 100);
+export function entryRR2(e) {
+  if (!e) return null;
+  const r2 = calcRR(e.dir, e.entry, e.sl, e.tp2);
+  if (r2 !== null) return r2;
+  // Save shuda rr TP2 ka hota hai jab TP2 bhara ho; TP2 khaali ho to
+  // rr asal me TP1 ka hai, usay TP2 ka na samjho.
+  const hasTp2 = e.tp2 !== undefined && e.tp2 !== null && String(e.tp2).trim() !== '';
+  return hasTp2 && isFinite(parseFloat(e.rr)) ? parseFloat(e.rr) : null;
+}
+// Asal counted R (realized) — result ke hisab se, planned TP2 RR nahi.
+// TP1 par 50% book + baaki CTC, is liye TP1 Hit = 0.5 x RR1.
+// TP2 Hit = aadha TP1 par, aadha TP2 par = (RR1 + RR2) / 2.
+// SL Hit = -1R, Breakeven = 0. Running / No Trade = abhi count nahi.
+// Purani entries par bhi yahi hisab lagta hai kyun ke entry/SL/TP1/TP2
+// aur result sab save hain — data badalne ki zaroorat nahi.
+export function realizedR(e) {
+  if (!e || !e.result) return null;
+  const round2 = (v) => Math.round(v * 100) / 100;
+  if (e.result === 'SL Hit') return -1;
+  if (e.result === 'Breakeven') return 0;
+  if (e.result === 'TP1 Hit') {
+    const r1 = entryRR1(e) ?? entryRR(e);
+    return r1 === null ? null : round2(0.5 * r1);
+  }
+  if (e.result === 'TP2 Hit') {
+    const r1 = entryRR1(e);
+    const r2 = entryRR2(e);
+    if (r1 !== null && r2 !== null) return round2((r1 + r2) / 2);
+    const only = r2 ?? r1 ?? entryRR(e);
+    return only === null ? null : round2(only);
+  }
+  return null;
+}
+export const rrText = (rr) => {
+  if (rr === null || rr === undefined || !isFinite(rr)) return '—';
+  const v = Math.round(rr * 100) / 100;
+  return v > 0 ? '1:' + v : v + 'R';
+};
 
 export function statOf(arr) {
   const trades = arr.filter((e) => e.result && e.result !== 'No Trade' && e.result !== 'Running');
@@ -444,10 +482,13 @@ export function statOf(arr) {
   const losses = trades.filter(isLoss).length;
   const be = trades.filter((e) => e.result === 'Breakeven').length;
   const d = wins + losses;
+  // Avg RR bhi counted (realized) R ka average hai: TP1 Hit par sirf
+  // 0.5 x RR1, TP2 Hit par (RR1 + RR2) / 2, SL par -1, BE par 0.
+  // Planned TP2 RR ab average me nahi jata.
   const rrVals = arr
     .filter((e) => e.result !== 'Running' && e.result !== 'No Trade'
       && ('entryTaken' in e ? e.entryTaken : !!e.result))
-    .map(entryRR).filter((v) => v !== null && isFinite(v));
+    .map(realizedR).filter((v) => v !== null && isFinite(v));
   return {
     setups: arr.length, trades: trades.length, running, wins, losses, be,
     wr: d ? Math.round((wins / d) * 100) : null, wrFrac: d ? wins / d : 0,

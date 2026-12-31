@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import {
   STRATS, SESSIONS, PAIRS, RESULTS, crtPurgeOptions, remapCrtPurge, CRT_KEYLEVELS, CRT_CHECKS, CRT_TIMEFRAMES,
-  loadAllEntries, saveEntries, exportBackupData, importBackupData, isWin, isLoss, isRunning, calcRR, entryRR, entryRR1, rrText,
+  loadAllEntries, saveEntries, exportBackupData, importBackupData, isWin, isLoss, isRunning, calcRR, entryRR, entryRR1, entryRR2, realizedR, rrText,
   statOf, qualityOf, pktNow, pktToday, periods, discNormalize,
   DAY_VIEWS, isWeekday, loadDayViews, saveDayView, viewAlignment, ALIGNMENT_LABEL, weekDays,
 } from './data.js';
@@ -188,14 +188,15 @@ function CardDetails({ d }) {
     else if (w === streakWin) streak++;
     else break;
   }
-  // Best RR sirf jeeti hui trades me
+  // Best RR sirf jeeti hui trades me — counted (realized) R se:
+  // TP1 Hit = 0.5 x RR1, TP2 Hit = (RR1 + RR2) / 2. Planned TP2 nahi.
   let best = null;
-  closed.filter(isWin).forEach((e) => { const r = entryRR(e); if (r !== null && (!best || r > best.r)) best = { r, date: e.date }; });
+  closed.filter(isWin).forEach((e) => { const r = realizedR(e); if (r !== null && (!best || r > best.r)) best = { r, date: e.date }; });
   // Is hafte (Monday se) ka result + net R
   const weekFrom = periods().list[0].from;
   const week = closed.filter((e) => (e.date || '') >= weekFrom);
   const wW = week.filter(isWin).length, wL = week.filter(isLoss).length;
-  const rOf = (e) => (isWin(e) ? (entryRR(e) ?? 1) : isLoss(e) ? -1 : 0);
+  const rOf = (e) => realizedR(e) ?? (isWin(e) ? 1 : isLoss(e) ? -1 : 0);
   const weekR = week.reduce((a, e) => a + rOf(e), 0);
   // Equity curve: cumulative R
   const eq = [0]; closed.forEach((e) => eq.push(Math.round((eq[eq.length - 1] + rOf(e)) * 100) / 100));
@@ -906,7 +907,14 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast, dayViews, 
             ? (rrFilled
               ? <span className="red">Entry/SL/TP direction ke hisab se theek nahi — Buy me SL neeche, TP upar; Sell me ulta.</span>
               : <span><b>RR:</b> Entry, SL aur TP likho, RR khud nikal aayega.</span>)
-            : <span><b>RR (TP1):</b> <b className="gold">{rrText(r1)}</b> · <b>RR (TP2):</b> <b className="green">{rrText(r2)}</b></span>}
+            : <span><b>RR (TP1):</b> <b className="gold">{rrText(r1)}</b> · <b>RR (TP2):</b> <b className="green">{rrText(r2)}</b>
+                {(() => {
+                  const counted = realizedR({ result: form.result, dir: form.dir, entry: form.entry, sl: form.sl, tp1: form.tp1, tp2: form.tp2 });
+                  return counted !== null
+                    ? <span> · <b>Counted ({form.result}):</b> <b className={counted > 0 ? 'green' : counted < 0 ? 'red' : 'gold'}>{counted > 0 ? '+' : ''}{counted}R</b></span>
+                    : null;
+                })()}
+              </span>}
         </div>
 
         <div className="fg" style={{ marginTop: 12 }}><label>Notes</label>
@@ -999,7 +1007,16 @@ function StrategyPage({ strat, back, refresh, setLightbox, showToast, dayViews, 
                       ))}
                     </td>
                     <td>{e.entry || '—'}</td><td>{e.sl || '—'}</td><td>{e.tp1 || '—'}</td><td>{e.tp2 || '—'}</td>
-                    <td><span className="badge bo" title={'TP1 RR: ' + rrText(entryRR1(e))}>{rrText(entryRR(e))}</span></td>
+                    <td>{(() => {
+                      // Closed trade par counted R dikhao (TP1 Hit par sirf
+                      // 0.5 x RR1, poora TP2 wala RR nahi). Running par
+                      // planned RR dikhta hai.
+                      const counted = realizedR(e);
+                      const shown = counted !== null ? counted : entryRR(e);
+                      const tip = 'TP1 RR: ' + rrText(entryRR1(e)) + ' · TP2 RR: ' + rrText(entryRR2(e))
+                        + (counted !== null ? ' · Counted: ' + counted + 'R' : ' · Planned RR');
+                      return <span className={'badge ' + (isWin(e) ? 'bw' : isLoss(e) ? 'bl' : 'bo')} title={tip}>{rrText(shown)}</span>;
+                    })()}</td>
                     <td><span className={'badge ' + rb}>{e.result}</span></td>
                     <td>{dayViews[e.date]
                       ? <span className={'badge ' + (viewAlignment(dayViews[e.date], e.dir) === 'with' ? 'bw'
@@ -1048,8 +1065,9 @@ function exportStrategy(strat, showToast) {
       strat.checklist.forEach((c, i) => { r[c] = e.checks && e.checks[i] ? 'Yes' : 'No'; });
     }
     r['Entry'] = e.entry || ''; r['SL'] = e.sl || ''; r['TP1'] = e.tp1 || ''; r['TP2'] = e.tp2 || '';
-    r['RR (TP2)'] = entryRR(e) === null ? '' : entryRR(e);
+    r['RR (TP2)'] = entryRR2(e) === null ? '' : entryRR2(e);
     r['RR (TP1)'] = entryRR1(e) === null ? '' : entryRR1(e);
+    r['Counted R'] = realizedR(e) === null ? '' : realizedR(e);
     r['Result'] = e.result || '';
     r['Screenshot Setup'] = entryShots(e)[0] ? 'Yes' : 'No';
     r['Screenshot Entry'] = entryShots(e)[1] ? 'Yes' : 'No';
@@ -1461,6 +1479,7 @@ function Backup({ data, showToast }) {
         if (s.crt && !r.timeframe) r.timeframe = '1H';
         if (r.rr === undefined || r.rr === null) r.rr = entryRR(e);
         if (r.rr1 === undefined || r.rr1 === null) r.rr1 = entryRR1(e);
+        r.countedR = realizedR(e);
         return r;
       });
       XLSX.utils.book_append_sheet(wb,
