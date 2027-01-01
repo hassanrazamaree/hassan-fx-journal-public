@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   LayoutDashboard, NotebookPen, ShieldCheck, Newspaper, Database, Turtle,
-  Compass, Globe, Layers, Crown, Trophy, Target, TrendingUp, TrendingDown, Gem, Camera, Download,
+  Globe, Crown, Trophy, Target, TrendingUp, TrendingDown, Gem, Camera, Download,
   Upload, Trash2, CalendarDays, Clock, Coins, Landmark, PoundSterling, Star, X, Menu,
   ChevronLeft, ChevronRight, Check, Ban, FileSpreadsheet, Lightbulb, ListChecks, Pencil, Flame, Sparkles, History,
 } from 'lucide-react';
@@ -13,7 +13,7 @@ import {
   DAY_VIEWS, isWeekday, loadDayViews, saveDayView, viewAlignment, ALIGNMENT_LABEL, weekDays,
 } from './data.js';
 
-const STRAT_ICONS = { crt: Turtle, msfib: Compass, msnr: Layers };
+const STRAT_ICONS = { crt: Turtle };
 const NAV = [
   ['overview', 'Overview', LayoutDashboard, '#f0b429'],
   ['journal', 'Journal', NotebookPen, '#b18cff'],
@@ -390,7 +390,7 @@ function Overview({ data, openStrat, setLightbox, dayViews, onDayView }) {
   if (days.length < 2) days = [0, tot.setups];
 
   const kpis = [
-    { l: 'Total Setups', v: tot.setups, c: '#b18cff', Icon: Target, s: days, d: STRATS.length + ' strategies ke sab setups' },
+    { l: 'Total Setups', v: tot.setups, c: '#b18cff', Icon: Target, s: days, d: 'CRT ke sab setups' },
     { l: 'Total Trades', v: tot.trades, c: '#2fd673', Icon: TrendingUp, s: data.map((d) => d.trades), d: tot.setups ? `setups ka ${Math.round((tot.trades / tot.setups) * 100)}% trade liya` : 'abhi koi trade nahi' },
     { l: 'Wins', v: tot.wins, c: '#f0b429', Icon: Trophy, s: data.map((d) => d.wins), d: closed ? `win rate ${totWr}%` : 'abhi koi win nahi' },
     { l: 'Losses', v: tot.losses, c: '#ff5c7a', Icon: TrendingDown, s: data.map((d) => d.losses), d: closed ? `loss rate ${100 - totWr}%` : 'abhi koi loss nahi' },
@@ -423,7 +423,7 @@ function Overview({ data, openStrat, setLightbox, dayViews, onDayView }) {
 
       <DayViewPanel data={data} dayViews={dayViews} onDayView={onDayView} openStrat={openStrat} />
 
-      <div className="section-title">Strategies</div>
+      <div className="section-title">CRT Strategy</div>
       <div className="grid-cards">
         {withPer.map((d) => (
           <StratCard key={d.id} d={d} onClick={() => openStrat(d.id)}
@@ -479,7 +479,7 @@ function Overview({ data, openStrat, setLightbox, dayViews, onDayView }) {
           </div>
         ))}
       </div>
-      <p className="muted">Crown har period me sab se zyada wins wali strategy ko milta hai; barabar hon to zyada win rate, phir bhi barabar to dono. Sab numbers journal entries se auto aate hain.</p>
+      <p className="muted">Crown har period me CRT ki performance par milta hai. Sab numbers journal entries se auto aate hain.</p>
     </>
   );
 }
@@ -1488,7 +1488,7 @@ function Backup({ data, showToast }) {
     return wb;
   };
   const excelAll = () => {
-    XLSX.writeFile(buildExcelWorkbook(), 'HassanFX-All-Strategies-' + pktToday() + '.xlsx');
+    XLSX.writeFile(buildExcelWorkbook(), 'HassanFX-CRT-Journal-' + pktToday() + '.xlsx');
   };
   // Ek hi ZIP me sab kuch: restore wali JSON (images andar embedded),
   // Excel trade history, aur saari images alag files me date sequence me.
@@ -1498,7 +1498,7 @@ function Backup({ data, showToast }) {
     const files = [
       { name: 'HassanFX-Backup-' + pktToday() + '.json', bytes: enc.encode(text) },
       {
-        name: 'HassanFX-All-Strategies-' + pktToday() + '.xlsx',
+        name: 'HassanFX-CRT-Journal-' + pktToday() + '.xlsx',
         bytes: new Uint8Array(XLSX.write(buildExcelWorkbook(), { type: 'array', bookType: 'xlsx' })),
       },
     ];
@@ -1529,7 +1529,9 @@ function Backup({ data, showToast }) {
     // images bhi ZIP me alag folder me aa jayen.
     [['midnight_journal_entries', 'Archived-Midnight-Range'],
       ['morning_journal_entries', 'Archived-Morning-Range'],
-      ['asia_fvg_journal_entries', 'Archived-Asia-Session-FVG']].forEach(([key, folder]) => {
+      ['asia_fvg_journal_entries', 'Archived-Asia-Session-FVG'],
+      ['msfib_journal_entries', 'Archived-MS-Fib'],
+      ['msnr_journal_entries', 'Archived-MSNR']].forEach(([key, folder]) => {
       try {
         const arr = JSON.parse(out[key] || '[]');
         if (Array.isArray(arr) && arr.length) addImages(folder, arr);
@@ -1544,7 +1546,7 @@ function Backup({ data, showToast }) {
         '1. HassanFX-Backup-' + pktToday() + '.json — asal restore file.',
         '   Trade history aur saari screenshots isi ke andar hain.',
         '   Browser change ho to journal ke Backup Import me yehi file dena.',
-        '2. HassanFX-All-Strategies-' + pktToday() + '.xlsx — Excel trade history.',
+        '2. HassanFX-CRT-Journal-' + pktToday() + '.xlsx — Excel trade history.',
         '   Excel me asal images nahi hotin, sirf screenshot Yes/No likha hota hai.',
         '3. images/ folder — saari screenshots alag files me, strategy ke',
         '   folder me date ki sequence me (001, 002, ...). Naam me date,',
@@ -1591,8 +1593,8 @@ function Backup({ data, showToast }) {
           onChange={(e) => importFile(e.target)} />
       </div>
       <div className="panel">
-        <h3><FileSpreadsheet size={16} /> Excel Export — Sab Strategies</h3>
-        <p className="muted">Har strategy ki alag sheet, ek Excel file me. Excel me asal images
+        <h3><FileSpreadsheet size={16} /> Excel Export — CRT</h3>
+        <p className="muted">CRT ki sheet ek Excel file me. Excel me asal images
           nahi hotin, sirf screenshot Yes/No likha hota hai — images ZIP ya JSON backup me aati hain.</p>
         <button className="btn btn-gold" onClick={excelAll}>Excel Download Karo</button>
         {data.map((s) => (

@@ -65,37 +65,7 @@ export const STRATS = [
       ['A+ TBS', 'TBS se pehle 2–6 candles hon to setup A+ hai.'],
     ],
   },
-  {
-    id: 'msfib', name: 'MS Fib 0.618 + FVG', short: 'MS Fib', key: 'msfib_journal_entries', color: '#38bdf8',
-    checklist: ['Healthy move pehchana', 'Fib draw kiya', 'Golden Zone mark', 'Unfilled FVG hai', 'FVG zone me overlap', 'Price zone me aaya', 'Entry li'],
-    rules: [
-      ['Core', 'Healthy Market Structure move + Fibonacci Golden Zone (0.5–0.618) + unfilled FVG confluence.'],
-      ['Healthy move', 'Market structure ke direction me healthy impulse move pehchano — strong momentum, decisive candles, choppy na ho. Move ka High aur Low mark karo.'],
-      ['Fib draw', 'BUY me Low se High, SELL me High se Low.'],
-      ['Golden Zone', '0.50 se 0.618. Price ke is zone me retrace ka wait karo.'],
-      ['FVG confluence', 'Impulse move ke andar ka unfilled FVG pehchano. FVG Golden Zone ke andar/overlap ho to confluence hai, setup mazboot hota hai.'],
-      ['Direction', 'BUY = bullish move ka remaining bullish FVG + Golden Zone. SELL = bearish move ka bearish FVG + Golden Zone.'],
-      ['Abhi tay nahi', 'structure/FVG timeframe, entry touch par ya confirmation ke baad, SL/TP rules.'],
-      ['Note', 'Sirf overlap se high probability sabit nahi hoti — 100-trade testing se validate hoga.'],
-    ],
-  },
-  {
-    id: 'msnr', name: 'MSNR', short: 'MSNR', key: 'msnr_journal_entries', color: '#2dd4bf',
-    checklist: ['Bias clear (TDO/MDO + sweep)', 'Fresh key level (untouched)', 'Level tap + liquidity grab', 'MSS body close (5m/15m)', 'QM/OB POI se entry', 'SL 30 pips / max 50 ke andar', 'Entry li'],
-    models: ['QM Entry', 'Fibo 2', 'Fib Circle', 'Midnight', 'LIT'],
-    rules: [
-      ['MSNR kya hai', 'Malaysian Support and Resistance. Bias (direction) + fresh key level/POI + entry model (MSS/QM confirmation) + chhota SL, bara target.'],
-      ['Market / Session', 'XAUUSD. Sirf Asian + New York session, London skip (choppy).'],
-      ['Bias', 'TDO/MDO (New York UTC-4, 15m marking) + sweep bias. Bias clear na ho to no trade. Bias ke against bara trade nahi.'],
-      ['Key levels', 'OCL (open/close body level) · A Level (resistance) / V Level (support) · QM · RBS/SBR (4H best) · CE 50%. OB aur FVG bhi POI.'],
-      ['Fresh filter (sab se bara)', 'Level ko wick ne bhi touch kar liya = unfresh, dobara use nahi. Sirf bilkul untouched fresh level trade ke qabil hai.'],
-      ['Entry models', 'QM Entry (main) · Fibo 2 · Fib Circle · Midnight · LIT. Level tap + liquidity grab ke baad 5m/15m MSS body close lazmi (1m par MSS nahi, wick trap hai), phir QM/OB POI se entry.'],
-      ['SL', 'Swing ke paar, 30 pips target, max 50 pips. Is se bara SL bane to trade skip.'],
-      ['TP', 'STDV Major zone ya dusra key level/liquidity. 1:1 par 50% book + breakeven.'],
-      ['Testing', '100 trades target · roz max 2 trades · har trade journal · SL jaye to revenge nahi.'],
-      ['Abhi tay nahi', 'Fibo 2 ki exact settings course me numbers me nahi di gayin. Fixed RR rule lock nahi hua, TP discretionary hai.'],
-    ],
-  },
+
 ];
 
 // ── Storage ─────────────────────────────────────────────
@@ -316,11 +286,15 @@ export async function saveEntries(key, arr) {
   try { await idbDeleteMany(prevKeys.filter((k) => !keep.has(k))); } catch {}
 }
 
-// 31 Dec 2026 ko Midnight Range, Morning Range aur Asia Session FVG
-// UI se remove ho gayin. Un ki localStorage keys delete NAHI hotin —
+// 31 Dec 2026 ko Midnight Range, Morning Range aur Asia Session FVG,
+// aur 1 Jan 2027 ko MS Fib aur MSNR UI se remove ho gayin — ab sirf CRT hai.
+// Remove hui strategies ki localStorage keys delete NAHI hotin —
 // purana data browser me para rehta hai aur backup export/import me
 // screenshots ke saath aata rehta hai.
-const ARCHIVED_STRAT_KEYS = ['midnight_journal_entries', 'morning_journal_entries', 'asia_fvg_journal_entries'];
+const ARCHIVED_STRAT_KEYS = [
+  'midnight_journal_entries', 'morning_journal_entries', 'asia_fvg_journal_entries',
+  'msfib_journal_entries', 'msnr_journal_entries',
+];
 
 // Backup export: purana hi format (data me localStorage keys), lekin
 // strategy entries screenshots ke saath poori — purani app bhi parh legi.
